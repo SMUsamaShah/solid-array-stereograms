@@ -10,12 +10,15 @@ function union(bounds){
  if(!Number.isFinite(lo[0]))return {lo:[-50,0,-50],hi:[50,100,50]};
  return {lo,hi}
 }
-// A single projective camera and a *periodic 3D world*. W depends on
-// distance along the sight line. Translating by a repeat changes projected
-// X by pitch/W but never changes Y. For parallel fusion the eye rays
-// converge behind the image. Cross fusion reverses the slope of W.
+// The interval between copies encodes depth. In parallel view the interval
+// shrinks towards us, even though the camera magnifies nearby objects.
+// Connected scenery spans the whole repeat. Other models have a local
+// coordinate frame, so changing the interval moves their feet on the grid
+// without scaling their bodies by the same factor.
+const continuous=new Set(['ground','board','palace','wing','court','stairs','trees','river','city']);
 function camera(s,{width:w,height:h,view='stereo',swing=0,azimuth=32,altitude=28,zoom=1,focus=-1,panX=0,panY=0},bounds=[]){
  let orbit=view==='orbit', solo=orbit&&focus>=0&&!!bounds[focus];
+ const parallel=!orbit&&!s.cross&&s.range>0;
  let x0=0,y0=0,z0=0,scale,hor,kt,focusY,span=s.span;
  let pitch=rad*(orbit?altitude:s.elev),slant=Math.sin(pitch),up=Math.cos(pitch),yaw=rad*(orbit?azimuth:0),cs=Math.cos(yaw),sn=Math.sin(yaw);
  let range=s.range/(200-s.range),Fx=w/1800,center=w*.5;
@@ -28,16 +31,55 @@ function camera(s,{width:w,height:h,view='stereo',swing=0,azimuth=32,altitude=28
   scale=zoom*Math.min(w*.94/Math.max(1,footprint),h*.92/Math.max(dy+.33*footprint,footprint*.63,1));
   hor=scale;kt=0;focusY=h*.5+panY*h;center+=panX*w;
  }else{
-  kt=(s.cross?-1:1)*2*range/span;
+  // Use a gentler forward lens in parallel so a nearby solid still fits
+  // between its neighbours as the spacing contracts.
+  const lens=parallel?range*.5:range;
+  kt=-2*lens/span;
   scale=s.scale*.01*Fx;
-  hor=s.pitch*(1-range)*Fx/100;focusY=s.base*Fx
+  hor=s.pitch*(1-lens)*Fx/100;focusY=s.base*Fx;
+  if(parallel){
+   // For the two long garden layouts, preserve the original framing at
+   // the front path. This translates the image without resizing anything.
+   const z=S.scenes.find(p=>p.key===s.key)?.frameZ||0;
+   focusY+=scale*slant*z*(1/(1+2*range*z/span)-1/Math.max(.5,1+kt*z))
+  }
  }
- function project(X,Y,Z){
+ // Both the repeat and the local projection share the same homogeneous
+ // denominator. A linear numerator gives the requested far/near intervals
+ // at -span/2 and +span/2 and preserves correspondences inside triangles.
+ const unit=s.pitch*Fx/100, drop=s.range*.01*(1+kt*span*.5);
+ const p0=unit*(1-drop*.5),p1=unit*(kt-drop/span);
+ const layout=parallel?s.objects.map((o,i)=>{
+  const b=bounds[i];
+  if(!b||continuous.has(o.kind))return null;
+  const width=b.hi[0]-b.lo[0];
+  if(width>=100)return null;
+  return {x:o.x,limit:Math.max(1,96/Math.max(.001,width))}
+ }):[];
+ function grid(q){
+  if(!parallel)return hor;
+  // Bound the interval for custom meshes far outside the camera's span.
+  const d=unit*Math.max(.5,1+kt*q);
+  return clamp(p0+p1*q,.32*d,1.2*d)
+ }
+ function spacing(q){return grid(q)*100/Math.max(.5,1+kt*q)}
+ function worldX(x,q,model){
+  return model?model.x+(x-model.x)*Math.min(model.limit,hor/grid(q)):x
+ }
+ function project(X,Y,Z,model,cycle=0){
   let x=X-x0,y=Y-y0,z=Z-z0,u=x*cs-z*sn,d=z*cs+x*sn,q=d+rake*y;
   let inv=1/Math.max(.5,1+q*kt);
-  return [center+(hor*u+swing*q*Fx*.36)*inv,focusY+scale*(d*slant-y*up)*inv,q,inv]
+  return [center+(grid(q)*(worldX(u,q,model)+cycle*100)+swing*q*Fx*.36)*inv,focusY+scale*(d*slant-y*up)*inv,q,inv]
  }
- return {w,h,orbit,solo,x0,y0,z0,scale,hor,kt,focusY,center,slant,up,cs,sn,rake,swing:swing*.36*Fx,project}
+ function ground(u,v,y){
+  // Invert the projection at the elevation of a dragged model.
+  v-=focusY;
+  const z=(v*(1+kt*rake*y)+scale*up*y)/Math.max(.02,scale*slant-v*kt);
+  const Z=clamp(Math.round(z),-420,420),q=Z+rake*y;
+  return [(u-center-swing*.36*Fx*q/Math.max(.5,1+kt*q))*100/spacing(q),Z]
+ }
+ return {w,h,orbit,solo,x0,y0,z0,scale,hor,kt,focusY,center,slant,up,cs,sn,rake,swing:swing*.36*Fx,project,
+         parallel,layout,grid,spacing,worldX,ground,p0,p1}
 }
 function salt(x,z){
  let n=(Math.imul(x,1597334677)^Math.imul(z,3812015801))>>>0;
@@ -57,7 +99,7 @@ function background(s,w,h,cam,depth){
  let skyEnd=cam.orbit?1:sky?.36:.85;
  let arr=new Uint32Array(w*h);
  if(depth)return arr.fill(0xff000000);
- let pitch=100*cam.hor/(1+cam.kt*(-s.span*.45));
+ let pitch=cam.spacing(-s.span*.45);
  for(let y=0;y<h;y++){
   let v=y/h,t=Math.min(1,v/skyEnd);
   let R=lerp(top[0],bottom[0],t),G=lerp(top[1],bottom[1],t),B=lerp(top[2],bottom[2],t);
@@ -133,10 +175,11 @@ function makeShadow(mesh,s,cam,light,quality){
  let B=blank(w,h,true);
  for(let i=0;i<t.length;i+=stride){
   if(idx>=0&&t[i+20]!==idx+1)continue;
+  const model=cam.layout[t[i+20]-1];
   let Y=t[i+1],y=t[i+7],v=t[i+13],
-   A=(t[i]-Y*dx-x0)*sc,D=(t[i+2]-Y*dz-z0)*sc,
-   E=(t[i+6]-y*dx-x0)*sc,F=(t[i+8]-y*dz-z0)*sc,
-   G=(t[i+12]-v*dx-x0)*sc,H=(t[i+14]-v*dz-z0)*sc;
+   A=(cam.worldX(t[i],t[i+2]+cam.rake*Y,model)-Y*dx-x0)*sc,D=(t[i+2]-Y*dz-z0)*sc,
+   E=(cam.worldX(t[i+6],t[i+8]+cam.rake*y,model)-y*dx-x0)*sc,F=(t[i+8]-y*dz-z0)*sc,
+   G=(cam.worldX(t[i+12],t[i+14]+cam.rake*v,model)-v*dx-x0)*sc,H=(t[i+14]-v*dz-z0)*sc;
   let start=repeat?Math.ceil(-Math.max(A,E,G)/w):idx<0?-1:0;
   let end=repeat?Math.floor(1-Math.min(A,E,G)/w):idx<0?1:0;
   for(let n=start;n<=end;n++){
@@ -152,10 +195,11 @@ function projectMesh(mesh,cam,buf,yOffset=0){
  let xy=new Float64Array(12),j;
  for(let i=0;i<t.length;i+=stride){
   if(solo&&t[i+20]!==cam.object+1)continue;
+  const model=cam.layout[t[i+20]-1];
   for(let u=i,j=0;u<i+18;u+=6){
    let x=t[u]-x0,y=t[u+1]-y0,z=t[u+2]-z0;
    let d=x*sn+z*cs,q=d+rake*y,f=1/Math.max(.5,1+kt*q);
-   xy[j++]=center+((x*cs-z*sn)*hor+q*swing)*f;xy[j++]=fy+scale*(d*slant-y*up)*f;xy[j++]=q;xy[j++]=f;
+   xy[j++]=center+(cam.worldX(x*cs-z*sn,q,model)*cam.grid(q)+q*swing)*f;xy[j++]=fy+scale*(d*slant-y*up)*f;xy[j++]=q;xy[j++]=f;
   }
   let a=xy[0],b=xy[1],d=xy[2],k=xy[3],A=xy[4],B=xy[5],D=xy[6],K=xy[7],X=xy[8],Y=xy[9],Z=xy[10],T=xy[11];
   if(orbit){
@@ -165,7 +209,7 @@ function projectMesh(mesh,cam,buf,yOffset=0){
    }
   }else{
    if(Math.max(b,B,Y)<0||Math.min(b,B,Y)>=buf.h)continue;
-   let dx=k*hor*100,DX=K*hor*100,tx=T*hor*100;
+   let dx=k*cam.grid(d)*100,DX=K*cam.grid(D)*100,tx=T*cam.grid(Z)*100;
    let start=Math.ceil(Math.min(-a/dx,-A/DX,-X/tx)),end=Math.floor(Math.max((w-a)/dx,(w-A)/DX,(w-X)/tx));
    for(let n=start;n<=end;n++)triangle(buf,a+n*dx,b,d,k,A+n*DX,B,D,K,X+n*tx,Y,Z,T,i,false)
   }
@@ -220,13 +264,23 @@ function shade(buf,scene,cam,mesh,light,sh,opts,output,hit,yOffset,first,last){
    let a=u[index],b=v[index],c=1-a-b;
    let x=t[i]*c+t[i+6]*a+t[i+12]*b+n*100,y=t[i+1]*c+t[i+7]*a+t[i+13]*b,z=t[i+2]*c+t[i+8]*a+t[i+14]*b;
    let nx=t[i+3]*c+t[i+9]*a+t[i+15]*b,ny=t[i+4]*c+t[i+10]*a+t[i+16]*b,nz=t[i+5]*c+t[i+11]*a+t[i+17]*b;
-   let vx=((X+.5-center)*kt-cam.swing)/hor,ex=vx*cs+vz*sn,ey=vy,ez=vz*cs-vx*sn;
+   let vx=((X+.5-center)*kt-cam.swing)/hor,shadowX=x;
+   if(cam.parallel){
+    const model=cam.layout[object-1],g=cam.grid(q),U=X+.5-center;
+    const d=Math.max(.5,1+kt*q),slope=g===cam.p0+cam.p1*q?cam.p1:g*kt/d;
+    // Differentiate the local projection along a view ray for speculars.
+    const local=model&&hor<model.limit*g,offset=local?(x-model.x)*hor:0;
+    const anchor=(U*d-q*cam.swing-offset)/g;
+    vx=(U*kt-cam.swing-anchor*slope)/(local?hor:g*(model?.limit??1));
+    shadowX=cam.worldX(x,q,model)
+   }
+   let ex=vx*cs+vz*sn,ey=vy,ez=vz*cs-vx*sn;
    let f=1/Math.sqrt(ex*ex+ey*ey+ez*ez);ex*=f;ey*=f;ez*=f;
    let nf=1/(Math.sqrt(nx*nx+ny*ny+nz*nz)||1);if(nx*ex+ny*ey+nz*ez<0)nf=-nf;
    nx*=nf;ny*=nf;nz*=nf;
    let col=t[i+18],m=t[i+19],r=col>>16,g=col>>8&255,bl=col&255;
    let dot=nx*lx+ny*ly+nz*lz,ndv=Math.max(0,nx*ex+ny*ey+nz*ez);
-   let shadow=sh&&dot>0?getShadow(sh,x,y,z,dot):0;
+   let shadow=sh&&dot>0?getShadow(sh,shadowX,y,z,dot):0;
    let sun=Math.sqrt(Math.max(.001,dot))*(1-shadow*.955);
    let ao=rough?1:ambient(buf,index,X,row,q,step);
    let tex=1;

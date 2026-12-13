@@ -487,7 +487,7 @@ const Solids=(()=>{
   return {data:g.data.subarray(0,g.end),bounds}
  }
  const scenes=[
-  {title:'Paris Courtyards',key:'paris',description:'Open ironwork, the Seine and a connected palace',base:710,scale:291,pitch:332,range:33,span:682,elev:25,sky:['#3986bf','#ffe8bf'],light:46,haze:56,focus:'eiffel',objects:[
+  {title:'Paris Courtyards',key:'paris',frameZ:384,description:'Open ironwork, the Seine and a connected palace',base:710,scale:291,pitch:332,range:33,span:682,elev:25,sky:['#3986bf','#ffe8bf'],light:46,haze:56,focus:'eiffel',objects:[
    ['ground',0,70,100,0,'#d5c4a8','Limestone plaza',0,100,100,710],
    ['city',-21,-249,100,0,'#e2d3c0','City skyline',0,100,99],
    ['city',14,-183,100,0,'#edceb7','Townhouses',0,100,95],
@@ -512,7 +512,7 @@ const Solids=(()=>{
    ['rook',-24,75,97,12,'#f8dfb8','Ivory rooks'],
    ['pawn',25,175,91,0,'#223448','Obsidian pawns']
   ]},
-  {title:'Garden of Arches',key:'cloister',description:'A vaulted arcade, polished sphere and a walled garden',base:740,scale:287,pitch:357,range:35,span:450,elev:28,sky:['#488dc1','#ffe3ac'],light:27,haze:28,focus:'arch',objects:[
+  {title:'Garden of Arches',key:'cloister',frameZ:285,description:'A vaulted arcade, polished sphere and a walled garden',base:740,scale:287,pitch:357,range:35,span:450,elev:28,sky:['#488dc1','#ffe3ac'],light:27,haze:28,focus:'arch',objects:[
    ['ground',0,58,100,0,'#dbc8ab','Mosaic',0,100,100,548],['trees',2,-183,100,0,'#496329','Rear grove',0,100,310,160],['pavilion',0,-152,127],['palace',1,-104,100],['trees',0,-84,100],['court',0,-20,100],['pillar',49,-43,97],['arch',49,60,100],['tree',28,81,118],['trees',4,285,100,0,'#5a7728','Orange grove',0,100,140,100],['ball',-2,120,92,0,'#209588'],['stairs',0,231,100,0,'#e1c495','Stone steps',0,100,60,100]
   ]},
   {title:'New sculpture',key:'empty',description:'A blank 3D scene for models and primitives',base:750,scale:320,pitch:325,range:32,span:460,elev:24,sky:['#1c3147','#71979e'],light:35,haze:0,focus:null,objects:[]}

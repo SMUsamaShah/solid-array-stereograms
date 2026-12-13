@@ -349,7 +349,7 @@ area.onpointerdown=e=>{
   let l=scene.objects[ix-1];if(l){
    select(l.id);
    let cam=Optics.camera(scene,{width:W,height:H});
-   let P=cam.project(l.x,l.y,l.z),gap=cam.hor*100*P[3],cycle=Math.round((W*u-P[0])/gap);
+   let P=cam.project(l.x,l.y,l.z),gap=cam.spacing(P[2]),cycle=Math.round((W*u-P[0])/gap);
    Object.assign(drag,{l,cam,U:P[0]+gap*cycle,V:P[1]})
   }
  }
@@ -368,11 +368,8 @@ area.onpointermove=e=>{
   update(true)
  }else if(!l){panX=px+dx;panY=py+dy;arrange()}
  else{
-  let u=drag.U+dx*W/w-cam.center,v=drag.V+dy*H/h-cam.focusY;
-  // Invert the ground-plane homography at the model's elevation.
-  let z=(v*(1+cam.kt*cam.rake*l.y)+cam.scale*cam.up*l.y)/Math.max(.02,cam.scale*cam.slant-v*cam.kt);
-  l.z=limit(Math.round(z),-420,420);
-  l.x=wrap(u*(1+cam.kt*(l.z+l.y*cam.rake))/cam.hor);
+  const [x,z]=cam.ground(drag.U+dx*W/w,drag.V+dy*H/h,l.y);
+  l.z=z;l.x=wrap(x);
   all('#params input').forEach(el=>slideUI(el,l[el.dataset.key]));
   document.querySelector('#list .selected small').textContent=l.z;update(true)
  }
@@ -565,7 +562,7 @@ $('export').onclick=()=>{
 $('guide').onclick=()=>{
  show('Viewing and building in 3D','<h3>Find the third dot</h3><p>Choose Stereo and Parallel. Look through the picture until the two dots appear as three. Let the middle dot come into focus. Reduce zoom or repeat width if the gap is too wide. Try full screen in landscape on a phone.</p>'+
  '<h3>Look around a model</h3><p>Tap a tower or a chess piece. Select Orbit 3D and drag to turn it. Object shows the selected mesh. Scene shows three neighbouring sections together. Choose Stereo to return.</p>'+
- '<h3>How the solid array works</h3><p>The 3D world repeats every 100 units along X. Each point on a mesh projects a little differently in every repeat. Your eyes pair neighbouring views. Surfaces that are hidden behind a column in one view can appear through an arch in the next.</p>'+
+ '<h3>How the solid array works</h3><p>The 3D world repeats every 100 units along X. Each point on a mesh projects a little differently in every repeat. Your eyes pair neighbouring views. In Parallel, near copies sit closer together. The checks on a continuous board narrow towards you while individual pieces keep their own perspective. Surfaces that are hidden behind a column in one view can appear through an arch in the next.</p>'+
  '<p>At ground level in this scene, two points 100 units apart on X appear '+Math.round(Optics.period(scene,-140))+' pixels apart at Z = −140 and '+Math.round(Optics.period(scene,140))+' pixels apart at Z = 140 in an 1800 px export.</p>'+
  '<h3>Build a scene</h3><p>Add a mesh or import an OBJ or uncompressed GLB. Drag on the stereogram to move an object along the ground. Height moves it up. Positive Z brings it closer. Shape & finish adjusts the three physical dimensions and materials.</p>'+
  '<p>For a continuous wall, set the façade to its original width and rotation. Its ends line up with the next copy. Position a second façade behind it and add a connecting wing to form a courtyard.</p>'+
@@ -573,14 +570,20 @@ $('guide').onclick=()=>{
  '<p class="hint">F toggles full screen. O switches between Orbit and Stereo. Ctrl or ⌘ with Z undoes, Shift Z redoes and S saves a copy.</p>'+classic)
 };
 async function start(){
- let requested=new URLSearchParams(location.search).get('scene');
- let preset=scenes.findIndex(p=>p.key===requested);
- let restored=false;
- if(preset>=0){activate(fresh(preset));try{history.replaceState(null,'',location.pathname)}catch{}}
+ const params=new URLSearchParams(location.search);
+ const preset=scenes.findIndex(p=>p.key===params.get('scene'));
+ let restored=false,custom=false;
+ if(preset>=0){
+  const demo=fresh(preset),range=params.get('range');
+  if(/^\d{1,2}$/.test(range)&&Number(range)<=45){
+   demo.range=Number(range);custom=demo.range!==scenes[preset].range
+  }
+  activate(demo);try{history.replaceState(null,'',location.pathname)}catch{}
+ }
  else try{let data=await readStored();if(data){activate(validate(data));restored=true}}catch{}
- if(restored||scene.key==='empty')$('starter').hidden=true;
+ if(restored||custom||scene.key==='empty')$('starter').hidden=true;
  else{$('starter').src='previews/'+scene.key+'.webp';$('starter').alt=scene.title}
- latest=snapshot(scene);refresh(!restored&&scene.key!=='empty')
+ latest=snapshot(scene);refresh(!$('starter').hidden)
 }
 start();
 
