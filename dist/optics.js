@@ -94,14 +94,14 @@ function noise(x,z){
 const grain=new Float32Array(512*512);
 for(let i=0;i<grain.length;i++)grain[i]=salt(i&511,i>>9)-.5;
 const cloudLobes=[[.22,.088,.106,.042],[.15,.109,.128,.03],[.3,.109,.102,.029],[.36,.115,.087,.018],[.21,.127,.22,.011],[.72,.151,.12,.026],[.8,.159,.12,.021],[.65,.159,.08,.018]];
-function background(s,w,h,cam,depth){
+function background(s,w,h,cam,depth,left,topY){
  let top=rgb(s.sky[0]),bottom=rgb(s.sky[1]),sky=s.haze>0&&!cam.orbit;
  let skyEnd=cam.orbit?1:sky?.36:.85;
  let arr=new Uint32Array(w*h);
  if(depth)return arr.fill(0xff000000);
  let pitch=cam.spacing(-s.span*.45);
  for(let y=0;y<h;y++){
-  let v=y/h,t=Math.min(1,v/skyEnd);
+  let v=(y+topY)/cam.h,t=Math.min(1,v/skyEnd);
   let R=lerp(top[0],bottom[0],t),G=lerp(top[1],bottom[1],t),B=lerp(top[2],bottom[2],t);
   let y0=y*w;
   if(!sky||v>.38){arr.fill((255<<24)|(B<<16)|(G<<8)|R,y0,y0+w);continue}
@@ -119,42 +119,56 @@ function background(s,w,h,cam,depth){
 
   }
   for(let x=0;x<w;x++){
-   let u=((x-w/2+swingSky(cam,w))/pitch+40)%1,a=Math.min(1,row[Math.floor(u*n)]);
+   let u=((left+x-cam.w/2+swingSky(cam))/pitch+40)%1,a=Math.min(1,row[Math.floor(u*n)]);
    arr[y0+x]=(255<<24)|((B+(248-B)*a)<<16)|((G+(251-G)*a)<<8)|((R+(255-R)*a)|0)
   }
  }
  return arr
 }
-function swingSky(cam,w){return cam.swing*200}
-function blank(w,h,shadow=false){
- let n=w*h;
- return {w,h,depth:new Float32Array(n).fill(-1e7),id:shadow?null:new Int32Array(n).fill(-1),u:shadow?null:new Float32Array(n),v:shadow?null:new Float32Array(n)}
+function swingSky(cam){return cam.swing*200}
+// Stratified subpixel positions. Each sample uses a different X and Y,
+// so a narrow upright can contribute even if it misses the pixel centre.
+// The first pair is symmetric for centroid shading on a single surface.
+const patterns={
+ 1:[[.5,.5]],
+ 4:[[3/8,1/8],[5/8,7/8],[1/8,5/8],[7/8,3/8]],
+ 8:[[9/16,5/16],[7/16,11/16],[13/16,9/16],[5/16,3/16],
+    [3/16,13/16],[1/16,7/16],[11/16,15/16],[15/16,1/16]]
+};
+function blank(w,h,shadow=false,samples=1){
+ let pattern=patterns[samples],plane=w*h,n=plane*pattern.length;
+ return {w,h,pattern,plane,depth:new Float32Array(n).fill(-1e7),id:shadow?null:new Int32Array(n).fill(-1),u:shadow?null:new Float32Array(n),v:shadow?null:new Float32Array(n)}
 }
 // Constant-increment barycentric plane equations. Q is the z test;
 // attribute weights are perspective corrected before interpolation.
 function triangle(B,x0,y0,z0,k0,x1,y1,z1,k1,x2,y2,z2,k2,face,shadow){
- let w=B.w,h=B.h;
- let l=Math.max(0,Math.ceil(Math.min(x0,x1,x2)-.5)),r=Math.min(w-1,Math.floor(Math.max(x0,x1,x2)-.5));
- if(l>r)return;
- let a=Math.max(0,Math.ceil(Math.min(y0,y1,y2)-.5)),b=Math.min(h-1,Math.floor(Math.max(y0,y1,y2)-.5));
- if(a>b)return;
+ const {w,h,pattern,plane}=B;
+ const xmin=Math.min(x0,x1,x2),xmax=Math.max(x0,x1,x2);
+ const ymin=Math.min(y0,y1,y2),ymax=Math.max(y0,y1,y2);
+ if(xmax<0||xmin>=w||ymax<0||ymin>=h)return;
  let X=x1-x0,Y=y1-y0,U=x2-x0,V=y2-y0,det=X*V-U*Y;
  if(Math.abs(det)<1e-7)return;
  let inv=1/det,du=V*inv,dv=-Y*inv,eu=-U*inv,ev=X*inv;
- let u0=(l+.5-x0)*du+(a+.5-y0)*eu,v0=(l+.5-x0)*dv+(a+.5-y0)*ev;
  let dz1=z1-z0,dz2=z2-z0,dk1=k1-k0,dk2=k2-k0;
- for(let y=a;y<=b;y++,u0+=eu,v0+=ev){
-  let u=u0,v=v0,i=y*w+l;
-  for(let x=l;x<=r;x++,i++,u+=du,v+=dv){
-   if(u<-.0000008||v<-.0000008||u+v>1.0000008)continue;
-   let fu=u,fv=v;
-   if(!shadow){
-    let f=1/(k0+dk1*u+dk2*v);fu*=k1*f;fv*=k2*f
+ for(let sample=0;sample<pattern.length;sample++){
+  const px=pattern[sample][0],py=pattern[sample][1];
+  const l=Math.max(0,Math.ceil(xmin-px)),r=Math.min(w-1,Math.floor(xmax-px));
+  const a=Math.max(0,Math.ceil(ymin-py)),b=Math.min(h-1,Math.floor(ymax-py));
+  if(l>r||a>b)continue;
+  let u0=(l+px-x0)*du+(a+py-y0)*eu,v0=(l+px-x0)*dv+(a+py-y0)*ev;
+  for(let y=a;y<=b;y++,u0+=eu,v0+=ev){
+   let u=u0,v=v0,i=sample*plane+y*w+l;
+   for(let x=l;x<=r;x++,i++,u+=du,v+=dv){
+    if(u<-.0000008||v<-.0000008||u+v>1.0000008)continue;
+    let fu=u,fv=v;
+    if(!shadow){
+     let f=1/(k0+dk1*u+dk2*v);fu*=k1*f;fv*=k2*f
+    }
+    let z=z0+fu*dz1+fv*dz2;
+    if(z<=B.depth[i])continue;
+    B.depth[i]=z;
+    if(!shadow){B.u[i]=fu;B.v[i]=fv;B.id[i]=face}
    }
-   let z=z0+fu*dz1+fv*dz2;
-   if(z<=B.depth[i])continue;
-   B.depth[i]=z;
-   if(!shadow){B.u[i]=fu;B.v[i]=fv;B.id[i]=face}
   }
  }
 }
@@ -189,8 +203,9 @@ function makeShadow(mesh,s,cam,light,quality){
  }
  return {map:B.depth,w,h,x0,z0,sc,dx,dz,repeat}
 }
-function projectMesh(mesh,cam,buf,yOffset=0){
- let t=mesh.data,{w,h,orbit,solo,scale,hor,cs,sn,x0,y0,z0,slant,up,kt,rake,focusY,center,swing}=cam;
+function projectMesh(mesh,cam,buf,yOffset=0,xOffset=0){
+ let t=mesh.data,{orbit,solo,scale,hor,cs,sn,x0,y0,z0,slant,up,kt,rake,focusY,swing}=cam;
+ const w=buf.w,center=cam.center-xOffset;
  let fy=focusY-yOffset;
  let xy=new Float64Array(12),j;
  for(let i=0;i<t.length;i+=stride){
@@ -245,28 +260,34 @@ function ambient(buf,idx,x,y,d,step){
  }
  return 1-Math.min(.49,sum*.052)
 }
-function shade(buf,scene,cam,mesh,light,sh,opts,output,hit,yOffset,first,last){
- const {depth,id,u,v,w}=buf,t=mesh.data,{hor,kt,center,scale,slant,up,rake,cs,sn,orbit}=cam;
- const rough=!!opts.fast,depthOnly=opts.view==='depth';
- let step=clamp(Math.round(scale*1.12),1,9),sky=rgb(scene.sky[1]),haze=scene.haze/100,enableFog=!orbit&&haze>.001;
+// Resolve partial coverage in linear light. An sRGB average would darken
+// bright slivers such as the brass inlays and white window mullions.
+const linear=new Uint16Array(256),encoded=new Uint8Array(65536);
+for(let i=0;i<linear.length;i++){
+ const x=i/255;
+ linear[i]=Math.round(65535*(x<=.04045?x/12.92:((x+.055)/1.055)**2.4))
+}
+for(let i=0;i<encoded.length;i++){
+ const x=i/65535;
+ encoded[i]=Math.round(255*(x<=.0031308?x*12.92:1.055*x**(1/2.4)-.055))
+}
+function aoStep(cam){return clamp(Math.round(cam.scale*1.12),1,9)}
+function shade(buf,scene,cam,mesh,light,sh,opts,output,hit,x0,y0,first,last,region){
+ const {depth,id,u,v,w,pattern,plane}=buf,t=mesh.data,{hor,kt,center,scale,slant,up,rake,cs,sn,orbit}=cam;
+ const rough=!!opts.fast,depthOnly=opts.view==='depth',samples=pattern.length;
+ let step=aoStep(cam),sky=rgb(scene.sky[1]),haze=scene.haze/100,enableFog=!orbit&&haze>.001;
  let lx=light.x,ly=light.y,lz=light.z;
- for(let row=first;row<last;row++){
-  let Y=row+yOffset,rw=w*row,base=w*Y;
-  let vy=(slant-kt*(Y+.5-cam.focusY)/scale)/(up+slant*rake),vz=1-rake*vy;
-  for(let X=0;X<w;X++){
-   let index=rw+X,out=base+X,i=id[index];
-   if(i<0)continue;
-   let n=0;if(orbit){n=i%stride-1;i-=n+1}
-   let object=t[i+20];
-   if(hit)hit[out]=object;
-   let q=depth[index];
-   if(depthOnly){let d=clamp(Math.round(134+q*232/scene.span),9,255);output[out]=0xff000000|d*65793;continue}
-   let a=u[index],b=v[index],c=1-a-b;
+ function surface(index,pair,column,row,X,Y){
+   let i=id[index],n=0;if(orbit){n=i%stride-1;i-=n+1}
+   const object=t[i+20],q=(depth[index]+depth[pair])*.5;
+   if(depthOnly){const value=clamp(Math.round(134+q*232/scene.span),9,255);return 0xff000000|value*65793}
+   const vy=(slant-kt*(Y-cam.focusY)/scale)/(up+slant*rake),vz=1-rake*vy;
+   const a=(u[index]+u[pair])*.5,b=(v[index]+v[pair])*.5,c=1-a-b;
    let x=t[i]*c+t[i+6]*a+t[i+12]*b+n*100,y=t[i+1]*c+t[i+7]*a+t[i+13]*b,z=t[i+2]*c+t[i+8]*a+t[i+14]*b;
    let nx=t[i+3]*c+t[i+9]*a+t[i+15]*b,ny=t[i+4]*c+t[i+10]*a+t[i+16]*b,nz=t[i+5]*c+t[i+11]*a+t[i+17]*b;
-   let vx=((X+.5-center)*kt-cam.swing)/hor,shadowX=x;
+   let vx=((X-center)*kt-cam.swing)/hor,shadowX=x;
    if(cam.parallel){
-    const model=cam.layout[object-1],g=cam.grid(q),U=X+.5-center;
+    const model=cam.layout[object-1],g=cam.grid(q),U=X-center;
     const d=Math.max(.5,1+kt*q),slope=g===cam.p0+cam.p1*q?cam.p1:g*kt/d;
     // Differentiate the local projection along a view ray for speculars.
     const local=model&&hor<model.limit*g,offset=local?(x-model.x)*hor:0;
@@ -282,7 +303,7 @@ function shade(buf,scene,cam,mesh,light,sh,opts,output,hit,yOffset,first,last){
    let dot=nx*lx+ny*ly+nz*lz,ndv=Math.max(0,nx*ex+ny*ey+nz*ez);
    let shadow=sh&&dot>0?getShadow(sh,shadowX,y,z,dot):0;
    let sun=Math.sqrt(Math.max(.001,dot))*(1-shadow*.955);
-   let ao=rough?1:ambient(buf,index,X,row,q,step);
+   let ao=rough?1:ambient(buf,index,column,row,depth[index],step);
    let tex=1;
    let k=((Math.floor(x*3.1+y*2.4)&511)+((Math.floor(z*4.5+y*3.1)&511)<<9));
    let jitter=grain[k];
@@ -323,7 +344,7 @@ function shade(buf,scene,cam,mesh,light,sh,opts,output,hit,yOffset,first,last){
     else if(m===3)highlight=highlight*.35+Math.max(ry,0)*.34;
     else if(m===2)highlight*=.63;
     else if(golden){highlight*=1.29;tex*=.77+.26*Math.cos(ry*7)}
-    if((golden||m===10)&&ry<-.35)highlight+=.08;
+    if(golden||m===10)highlight+=.08*ease(-.23,-.47,ry);
    }
    let spec=213*highlight*ao,occ=ao*tex;
    let rr=r*(fill*.94+sun*.694)*occ+spec+5;
@@ -337,30 +358,73 @@ function shade(buf,scene,cam,mesh,light,sh,opts,output,hit,yOffset,first,last){
     let fog=ease(65,-scene.span*.43,q)*haze;
     rr+=((sky[0]*.56+71)-rr)*fog;gg+=((sky[1]*.58+72)-gg)*fog;bb+=(233-bb)*fog
    }
-   output[out]=0xff000000|(Math.min(255,bb)<<16)|(Math.min(255,gg)<<8)|Math.min(255,rr)
+   return 0xff000000|(Math.min(255,bb)<<16)|(Math.min(255,gg)<<8)|Math.min(255,rr)
+ }
+ const left=region.left-x0,end=left+region.width;
+ for(let row=first;row<last;row++){
+  const Y=row+y0;
+  let index=row*w+left,out=(Y-region.top)*region.width;
+  for(let col=left;col<end;col++,index++,out++){
+   const X=col+x0,face=id[index];
+   if(hit&&face>=0)hit[out]=t[(orbit?face-face%stride:face)+20];
+   // Full coverage by one triangle only needs one shading evaluation.
+   // Silhouettes, small features and interior edges retain all samples.
+   let same=true;
+   for(let j=1;j<samples;j++)if(id[index+j*plane]!==face){same=false;break}
+   if(same){
+    if(face>=0)output[out]=surface(index,samples===1?index:index+plane,col,row,X+.5,Y+.5);
+    continue
+   }
+   let r=0,g=0,b=0;
+   for(let j=0;j<samples;j++){
+    const p=index+j*plane,offset=pattern[j];
+    const color=id[p]<0?output[out]:surface(p,p,col,row,X+offset[0],Y+offset[1]);
+    r+=linear[color&255];g+=linear[(color>>>8)&255];b+=linear[(color>>>16)&255]
+   }
+   output[out]=0xff000000|(encoded[Math.round(b/samples)]<<16)|(encoded[Math.round(g/samples)]<<8)|encoded[Math.round(r/samples)]
   }
  }
 }
-function render(scene,options={}){
- let w=options.width||1800,h=options.height||Math.round(w*11/18);
- let opt={...options,width:w,height:h},mesh=options.mesh||S.construct(scene.objects,opt.fast?1:0),cam=camera(scene,opt,mesh.bounds);
+function* bands(scene,options={}){
+ // Use full-film coordinates for the camera, lighting and sky. Only the
+ // raster buffer is cropped, keeping adjacent zoom views in registration.
+ const width=options.width||1800,height=options.height||Math.round(width*11/18);
+ const region=options.crop||{left:0,top:0,width,height};
+ const {left,top,width:w,height:h}=region;
+ if(left<0||top<0||w<1||h<1||left+w>width||top+h>height)throw Error('Invalid render region');
+ const opt={...options,width,height},mesh=options.mesh||S.construct(scene.objects,opt.fast?1:0),cam=camera(scene,opt,mesh.bounds);
  cam.object=opt.focus??-1;
- let light=sunlight(scene),depth=opt.view==='depth';
- let sh=opt.fast||depth?null:makeShadow(mesh,scene,cam,light,opt.thumbnail?.55:w>2100?1.63:1);
- let pixels=background(scene,w,h,cam,depth),ids=opt.hit?new Uint16Array(w*h):null;
- let band=Math.min(h,Math.ceil(2600000/w));
- for(let y=0;y<h;y+=band){
-  let start=Math.max(0,y-28),end=Math.min(h,y+band+28);
-  let buffer=blank(w,end-start);projectMesh(mesh,cam,buffer,start);
-  shade(buffer,scene,cam,mesh,light,sh,opt,pixels,ids,start,y-start,Math.min(y+band,h)-start);
-  if(opt.capture)opt.capture(buffer,mesh,cam)
+ const light=sunlight(scene),depth=opt.view==='depth';
+ const samples=opt.fast||depth||opt.thumbnail||opt.capture?1:opt.samples===8?8:opt.samples===1?1:4;
+ const sh=opt.fast||depth?null:makeShadow(mesh,scene,cam,light,opt.thumbnail?.55:width>2100?1.63:1.28);
+ const pixels=background(scene,w,h,cam,depth,left,top),ids=opt.hit?new Uint16Array(w*h):null;
+ // Retain the neighbourhood needed by the contact shader on all four
+ // sides. Reuse the same bounded set of sample planes across bands.
+ const pad=opt.fast||depth?0:3*aoStep(cam);
+ const x0=Math.max(0,left-pad),bw=Math.min(width,left+w+pad)-x0;
+ const band=Math.min(h,Math.max(32,Math.floor(2000000/(bw*samples))));
+ const buffer=blank(bw,Math.min(height,band+2*pad),false,samples);
+ for(let y=top;y<top+h;y+=band){
+  const start=Math.max(0,y-pad),stop=Math.min(y+band,top+h);
+  buffer.h=Math.min(height,stop+pad)-start;
+  if(y!==top){buffer.depth.fill(-1e7);buffer.id.fill(-1)}
+  projectMesh(mesh,cam,buffer,start,x0);
+  shade(buffer,scene,cam,mesh,light,sh,opt,pixels,ids,x0,start,y-start,stop-start,region);
+  if(opt.capture)opt.capture(buffer,mesh,cam);
+  if(stop<top+h)yield (stop-top)/h
  }
- return {rgba:new Uint8ClampedArray(pixels.buffer),w,h,ids,triangles:mesh.data.length/stride}
+ return {rgba:new Uint8ClampedArray(pixels.buffer),w,h,ids,samples,triangles:mesh.data.length/stride}
+}
+function render(scene,options={}){
+ const it=bands(scene,options);
+ let r=it.next();
+ while(!r.done){options.progress?.(r.value);r=it.next()}
+ return r.value
 }
 function period(s,Z=0,Y=0){
  let cam=camera(s,{width:1800,height:1100});return cam.project(100,Y,Z)[0]-cam.project(0,Y,Z)[0]
 }
-return {render,camera,period,projectMesh,blank};
+return {render,bands,camera,period,projectMesh,blank};
 })(typeof Solids==='undefined'?require('./mesh.js'):Solids);
 if(typeof module!=='undefined')module.exports=Optics;
 

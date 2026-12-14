@@ -46,7 +46,7 @@ function arrange(){
  let maxX=Math.max(0,(w-area.clientWidth)/2+pad),maxY=Math.max(0,(w*H/W-area.clientHeight)/2);
  panX=limit(panX,-maxX,maxX);panY=limit(panY,-maxY,maxY);
  Object.assign($('sheet').style,{width:w+'px',left:'calc(50% + '+panX+'px)',top:'calc(50% + '+panY+'px)'});
- let ratio=mode==='orbit'?orbit.zoom:zoom; $('fit').textContent=ratio===1?'Fit':Math.round(ratio*100)+'%';$('more').disabled=ratio>=4;$('less').disabled=ratio<=.45;placeLabel();dots()
+ let ratio=mode==='orbit'?orbit.zoom:zoom; $('fit').textContent=ratio===1?'Fit':Math.round(ratio*100)+'%';$('more').disabled=ratio>=4;$('less').disabled=ratio<=.45;placeLabel();dots();scheduleDetail()
 }
 new ResizeObserver(arrange).observe(area);
 function placeLabel(){
@@ -89,27 +89,47 @@ class Channel{
    }
   }catch{}
  }
- run(settings,options,done,rev){
-  let job={id:++seq,settings,options,done,version:rev};
-  if(this.task){this.waiting=job;return}
+ run(settings,options,done,rev,progress){
+  let job={id:++seq,settings,options,done,version:rev,progress};
+  if(this.task){
+   this.waiting=job;
+   if(!this.task.options.fast&&!this.task.cancelled){
+    this.task.cancelled=true;
+    this.worker?.postMessage({cancel:this.task.id})
+   }
+   return
+  }
   this.begin(job)
  }
  begin(job){
   this.task=job;
   if(!this.worker){this.local(job);return}
-  this.worker.postMessage({id:job.id,settings:this.rev===job.version?null:job.settings,options:job.options,version:job.version});
+  this.worker.postMessage({id:job.id,settings:this.rev===job.version?null:job.settings,options:job.options,version:job.version,track:!!job.progress});
   this.rev=job.version
  }
  local(job){
-  setTimeout(()=>{
-   try{this.complete({id:job.id,...Optics.render(job.settings,job.options)})}
-   catch(e){this.complete({id:job.id,error:e.message})}
-  },4)
+  const it=Optics.bands(job.settings,job.options);
+  const next=()=>{
+   if(job.cancelled){this.complete({id:job.id});return}
+   try{
+    const result=it.next();
+    if(result.done)this.complete({id:job.id,...result.value});
+    else{job.progress?.(result.value);setTimeout(next,0)}
+   }catch(e){this.complete({id:job.id,error:e.message})}
+  };
+  setTimeout(next,0)
  }
  complete(data){
-  let j=this.task;this.task=null;
+  const j=this.task;
+  if(!j||data.id!==j.id)return;
+  if(data.progress!==undefined){if(!j.cancelled)j.progress?.(data.progress);return}
+  this.task=null;
   if(this.waiting){let next=this.waiting;this.waiting=null;this.begin(next)}
-  if(j&&data.id===j.id)j.done(data)
+  if(!j.cancelled)j.done(data)
+ }
+ dispose(){
+  this.waiting=null;if(this.task)this.task.cancelled=true;
+  this.worker?.terminate();this.worker=null;this.task=null
  }
 }
 const draft=new Channel(),finalFrame=new Channel();
@@ -154,8 +174,60 @@ function viewOptions(quick){
  return {width:quick?(mode==='orbit'?774:756):1800,view:mode,hit:mode!=='wiggle',fast:quick,
   ...orbit,focus:mode==='orbit'&&isolated?scene.objects.indexOf(current()):-1}
 }
+// During a pan the previous tile travels with the sheet. Once motion
+// stops, shade only the visible crop at the new sampling density. The
+// full image and its selection buffer remain available beneath the crop.
+const detailView=$('detailView');
+let detailTicket=0,detailTimer;
+function frameLabel(){
+ if(!lastRender)return;
+ const aa=lastRender.samples>1?lastRender.samples+'× AA · ':'';
+ $('size').textContent=aa+lastRender.triangles.toLocaleString('en-GB')+' triangles'
+}
+function clearDetail(){
+ clearTimeout(detailTimer);detailTimer=null;detailTicket++;detailView.hidden=true;
+ if(detailView.width>1){detailView.width=1;detailView.height=1}
+}
+function scheduleDetail(){
+ if(mode==='orbit'||mode==='wiggle'||zoom<=1){
+  clearDetail();if(finished===version&&mode!=='wiggle')frameLabel()
+  return
+ }
+ if(!lastRender||finished!==version)return;
+ clearTimeout(detailTimer);
+ const ticket=++detailTicket;
+ detailTimer=setTimeout(()=>{
+  detailTimer=null;
+  if(ticket!==detailTicket||finished!==version)return;
+  const sheet=art.getBoundingClientRect(),box=area.getBoundingClientRect();
+  if(!sheet.width||!box.width||!box.height)return;
+  const vw=Math.min(box.width,sheet.width),vh=Math.min(box.height,sheet.height);
+  const density=Math.min(Math.max(1.55,devicePixelRatio*1.15),Math.sqrt(1850000/(vw*vh)));
+  const width=Math.min(7200,Math.ceil(sheet.width*density/18)*18),height=width*11/18;
+  if(width<=W){clearDetail();frameLabel();return}
+  const scale=width/sheet.width,bleed=32;
+  const left=Math.max(0,Math.floor((box.left-sheet.left)*scale)-bleed);
+  const top=Math.max(0,Math.floor((box.top-sheet.top)*scale)-bleed);
+  const right=Math.min(width,Math.ceil((box.right-sheet.left)*scale)+bleed);
+  const bottom=Math.min(height,Math.ceil((box.bottom-sheet.top)*scale)+bleed);
+  const crop={left,top,width:right-left,height:bottom-top};
+  if(crop.width<=0||crop.height<=0)return;
+  const options={...viewOptions(false),width,height,crop,hit:false};
+  $('size').textContent='Refining zoom…';
+  finalFrame.run(scene,options,result=>{
+   if(ticket!==detailTicket)return;
+   frameLabel();
+   if(result.error){say('Showing the regular preview at this zoom.');return}
+   if(!showPixels(result,detailView))return;
+   Object.assign(detailView.style,{left:100*left/width+'%',top:100*top/height+'%',
+    width:100*crop.width/width+'%',height:100*crop.height/height+'%'});
+   detailView.hidden=false
+  },version)
+ },150)
+}
 function update(quick=false,keepImage=false){
  let token=++version;
+ clearDetail();
  clearTimeout(settle);cancelAnimationFrame(playId);clearBusy();
  dots();placeLabel();
  if(!quick&&!keepImage)busyTimer=setTimeout(()=>{$('busy').hidden=false},370);
@@ -169,7 +241,8 @@ function update(quick=false,keepImage=false){
    if(res.error){if(!isDraft)say('Render failed. Try a smaller model.');return}
    if(showPixels(res)){
     shown=token;lastRender=res;
-    $('size').textContent=res.triangles.toLocaleString('en-GB')+' triangles'
+    if(isDraft)$('size').textContent='Preview';
+    else{frameLabel();scheduleDetail()}
    }
   },token)
  }
@@ -461,7 +534,7 @@ function editForm(object=null){
   clearTimeout(timer);
   detailChannel??=new Channel();
   let opts={width:draft?432:864,height:one?(draft?192:384):(draft?264:528),view:one?'orbit':'stereo',azimuth:az,altitude:alt,focus:one?copy.objects.indexOf(l):-1,fast:draft};
-  if(!one)opts.fast=false;
+  if(!one){opts.fast=false;if(draft)opts.samples=1}
   detailChannel.run(copy,opts,res=>{if($('modelLook')===canvas&&modal.open)showPixels(res,canvas)},token);
   if(draft)timer=setTimeout(()=>{if(token===rev&&modal.open&&$('modelLook')===canvas)display(false)},170)
  }
@@ -533,30 +606,39 @@ function drawDots(canvas,s){
  }
 }
 let exportWorker;
+modal.addEventListener('close',()=>{
+ exportWorker?.dispose();exportWorker=null
+});
 $('export').onclick=()=>{
- show('Export image','<label class="field">Image<div class="select"><select id="kind"><option value="stereo">Stereogram</option><option value="depth">Depth map</option><option value="orbit">3D inspection view</option></select></div></label><label class="field">PNG resolution<div class="select"><select id="res"><option value="1800">1800 × 1100 px</option><option value="3600" selected>3600 × 2200 px</option><option value="900">900 × 550 px</option></select></div></label><label class="check" id="include"><input type="checkbox" id="marks"><b></b>Include focus dots</label><p class="hint" id="exportHint"></p><div class="actions"><button id="png" class="primary">'+icon('download')+'Download PNG</button></div>');
+ show('Export image','<label class="field">Image<div class="select"><select id="kind"><option value="stereo">Stereogram</option><option value="depth">Depth map</option><option value="orbit">3D inspection view</option></select></div></label><label class="field">PNG resolution<div class="select"><select id="res"><option value="900">900 × 550 px</option><option value="1800">1800 × 1100 px</option><option value="3600" selected>3600 × 2200 px</option><option value="5400">5400 × 3300 px</option></select></div></label><label class="field" id="aaField">Anti-aliasing<div class="select"><select id="aa"><option value="4">4× · Smooth</option><option value="8">8× · Fine detail</option></select></div></label><label class="check" id="include"><input type="checkbox" id="marks"><b></b>Include focus dots</label><p class="hint" id="exportHint"></p><div class="actions"><button id="png" class="primary">'+icon('download')+'Download PNG</button></div>');
  $('marks').checked=$('dots').checked;$('kind').value=mode==='depth'?'depth':'stereo';
  $('kind').onchange=()=>{
   $('include').hidden=$('kind').value!=='stereo';
+  $('aaField').hidden=$('kind').value==='depth';
   $('exportHint').textContent=$('kind').value==='orbit'?'Renders the current orbit camera.':$('kind').value==='depth'?'Exports the visible 3D surfaces as grayscale depth.':'Exports the full '+(scene.cross?'cross-eyed':'parallel')+' stereogram regardless of zoom. Adjust display size when viewing.'
  };
  $('kind').onchange();
  $('png').onclick=()=>{
   let width=+$('res').value,kind=$('kind').value,marks=$('marks').checked;
   let btn=$('png');btn.disabled=true;btn.textContent='Rendering…';
-  let jobScene=snapshot(scene),name=filename(),o={...viewOptions(false),width,view:kind,hit:false};
+  for(const id of ['kind','res','aa','marks'])$(id).disabled=true;
+  let jobScene=snapshot(scene),name=filename(),o={...viewOptions(false),width,view:kind,hit:false,samples:+$('aa').value};
   if(kind==='orbit')o.focus=isolated?scene.objects.indexOf(current()):-1;
   exportWorker??=new Channel();
   exportWorker.run(jobScene,o,async data=>{
    if($('png')!==btn||!modal.open)return;
    try{
+    btn.textContent='Encoding PNG…';
     let c=makeCanvas(width,width*H/W);
     if(!showPixels(data,c))throw Error();
     if(marks&&kind==='stereo')drawDots(c,jobScene);
     let blob=await new Promise(resolve=>c.toBlob(resolve,'image/png'));if(!blob)throw Error();
+    if($('png')!==btn||!modal.open)return;
     download(blob,name+'-'+kind+'.png');modal.close();say('PNG ready')
    }catch{modal.close();say('Could not render. Try a smaller resolution.')}
-  },++detailVersion)
+  },++detailVersion,progress=>{
+   if($('png')===btn&&modal.open)btn.textContent='Rendering '+Math.round(progress*100)+'%'
+  })
  }
 };
 $('guide').onclick=()=>{
@@ -566,6 +648,7 @@ $('guide').onclick=()=>{
  '<p>At ground level in this scene, two points 100 units apart on X appear '+Math.round(Optics.period(scene,-140))+' pixels apart at Z = −140 and '+Math.round(Optics.period(scene,140))+' pixels apart at Z = 140 in an 1800 px export.</p>'+
  '<h3>Build a scene</h3><p>Add a mesh or import an OBJ or uncompressed GLB. Drag on the stereogram to move an object along the ground. Height moves it up. Positive Z brings it closer. Shape & finish adjusts the three physical dimensions and materials.</p>'+
  '<p>For a continuous wall, set the façade to its original width and rotation. Its ends line up with the next copy. Position a second façade behind it and add a connecting wing to form a courtyard.</p>'+
+ '<h3>See fine details</h3><p>Pause after zooming or panning to let the visible area sharpen. Stereo and Orbit use 4× anti-aliasing after you finish editing. Choose 8× in Export for the finest edges. Higher resolutions and more samples take longer.</p>'+
  '<h3>Fine-tune</h3><p>Depth shows the nearest visible surface in each pixel. Wiggle shifts the viewpoint. Camera & light changes the viewing angle, framing and shadows. A smaller depth span concentrates the effect around the centre. If you see double, reduce Depth range.</p>'+
  '<p class="hint">F toggles full screen. O switches between Orbit and Stereo. Ctrl or ⌘ with Z undoes, Shift Z redoes and S saves a copy.</p>'+classic)
 };

@@ -103,7 +103,7 @@ const Solids=(()=>{
  }
  const gold=0xe7ab48,brass=0xbc873d,steel=0x344251,ivory=0xffefcb,onyx=0x1a2537;
  function chess(g,k,c,trim){
-  let n=64,mat=PORCELAIN,f=k==='pawn'?.8:1;
+  let n=g.lod?64:128,mat=PORCELAIN,f=k==='pawn'?.8:1;
   // Profiles in millimetres, with separate brass inlays.
   const ring=(y,r,h=1.2,co=trim)=>g.turn(0,0,[[r-1.2,y],[r-.4,y],[r,y+h*.36],[r,y+h*.75],[r-.6,y+h],[r-1.25,y+h]],co,GOLD,n,true);
   const start=g.end;
@@ -148,7 +148,7 @@ const Solids=(()=>{
    let neck=[[13,25],[11,31],[9.5,38],[8.7,h-14],[9.1,h-8],[10,h-5],[12,h-4],[15,h-3],[17,h-2],[17,h],[15,h+1.3],[12,h+1.7],[12,h+3],[top-1,h+5],[top,h+6],[top,h+8],[top-1,h+9],[12,h+10],[11,h+11],[0,h+11]];
    g.turn(0,0,base.concat(neck),c,mat,n,true);ring(h-2,17.65,1.55);ring(h+6.6,top+.25,1.25);
    let y=h+10;
-   if(k==='pawn')g.ball(0,y+14,0,17.8,17.8,17.8,c,mat,48);
+   if(k==='pawn')g.ball(0,y+14,0,17.8,17.8,17.8,c,mat,g.lod?48:96);
    if(k==='king'||k==='queen'){
     g.turn(0,0,[[0,y],[12,y],[13,y+4],[14,y+10],[17,y+16],[19,y+20],[19,y+22],[17,y+24],[13,y+24],[10,y+27],[6,y+28],[0,y+28]],c,mat,n,true);
     ring(y+3,14,1.5);ring(y+19.5,19.65,2.5);
@@ -288,8 +288,8 @@ const Solids=(()=>{
    for(let s of [-1,1]){
     let X=x+2.45*s;
     g.box(X,16.25,8.55,3.08,6.66,.45,glass,GLASS);
-    g.box(X,16.15,8.92,.28,6.7,.26,lime);
-    g.box(X,20.57,8.95,3.1,.27,.18,lime);
+    g.box(X,16.15,8.92,.32,6.7,.26,lime);
+    g.box(X,20.57,8.95,3.1,.31,.18,lime);
     g.box(X,22.92,8.66,4.02,.53,1.46,lime);
     g.box(X,16.1,-8.05,3.17,5.7,.39,glass,GLASS)
    }
@@ -317,7 +317,11 @@ const Solids=(()=>{
    }
   }
   g.box(0,15.1,11,25,11,5.4,c);
-  for(let x of [-8.8,0,8.8])g.box(x,16,13.72,3.55,7,.5,glass,GLASS);
+  for(let x of [-8.8,0,8.8]){
+   g.box(x,16,13.72,3.55,7,.5,glass,GLASS);
+   g.box(x,16,14.06,.32,7,.26,lime);
+   g.box(x,20.57,14.09,3.55,.31,.18,lime)
+  }
   g.arch(0,8.25,11.45,5.3,1.15,6.5,lime,STONE,15,7.05);
   for(let y of [14.7,24.8])g.box(0,y,5,28,1.54,22,lime);
   frustum(g,0,26,1,27,29,13,17,17,0x3e526e);
