@@ -10,8 +10,7 @@ for(const sceneIndex of [0,1,2]){
   let maxY=0,maxX=0;
   for(let i=0;i<mesh.data.length;i+=21)for(let j=i;j<i+18;j+=6){
    let [x,y,z]=mesh.data.subarray(j,j+3);
-   const frame=cam.layout[mesh.data[i+20]-1];
-   let p=cam.project(x,y,z,frame),q=cam.project(x,y,z,frame,1);
+   let p=cam.project(x,y,z),q=cam.project(x,y,z,1);
    maxY=Math.max(maxY,Math.abs(p[1]-q[1]));
    maxX=Math.max(maxX,Math.abs(q[0]-p[0]-cam.spacing(z+y*cam.rake)))
   }
@@ -44,12 +43,13 @@ for(const sceneIndex of [0,1,2]){
  }
 }
 // Reproduce the 335 px report against the actual rasterised mesh. The
-// central pawn must keep its footprint as the interval between pawns falls.
+// central pawn must occupy the same fraction of a check at every depth.
 {
  const s=S.fresh(1),mesh=S.construct(s.objects),original=mesh.data.slice();
  const index=s.objects.findIndex(o=>o.kind==='pawn'),pawn=s.objects[index];
  const near=(a,b)=>assert(Math.abs(a-b)<1e-7,a+' differs from '+b);
- let firstWidth,lastHeight=0,lastGap=Infinity;
+ const pawnDiameter=mesh.bounds[index].hi[0]-mesh.bounds[index].lo[0];
+ let lastHeight=0,lastGap=Infinity;
  for(const range of [0,10,20,34,45]){
   const scene={...s,range,pitch:335},cam=O.camera(scene,size,mesh.bounds);
   const B=O.blank(size.width,size.height);
@@ -63,8 +63,8 @@ for(const sceneIndex of [0,1,2]){
    l=Math.min(l,x);r=Math.max(r,x);t=Math.min(t,y);b=Math.max(b,y)
   }
   const width=r-l+1,height=b-t+1;
-  if(!range)firstWidth=width;
-  assert(width>=firstWidth*.94&&width>100&&width<gap*.75);
+  // Include one pixel at each edge for rounding and the sloped rim.
+  assert(Math.abs(width-gap*pawnDiameter/100)<2, 'pawn base width '+width+' for repeat '+gap);
   assert(height>=lastHeight&&gap<lastGap);
   console.log('Parallel depth',range,'pawn',width,'x',height,'repeat interval',gap.toFixed(1));
   lastHeight=height;lastGap=gap;

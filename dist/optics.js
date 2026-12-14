@@ -10,11 +10,10 @@ function union(bounds){
  if(!Number.isFinite(lo[0]))return {lo:[-50,0,-50],hi:[50,100,50]};
  return {lo,hi}
 }
-// Parallel projections share a pinhole camera. A point at camera depth q
-// is magnified by f(q) = 1/(1 + kt*q). A horizontal camera displacement B
-// therefore shifts its image by -B*hor*f(q). The shift of the principal
-// point sets the zero-parallax plane. It never changes image magnification.
-const continuous=new Set(['ground','board','palace','wing','court','stairs','trees','river','city']);
+// In a pair, each eye sees a pinhole projection with its own principal
+// point. A continuous array encodes the eye separation in the distance
+// between repeats. Every vertex in that array must use the same map,
+// including loose objects, the ground they stand on, and joined meshes.
 function camera(s,{width:w,height:h,view='stereo',swing=0,azimuth=32,altitude=28,zoom=1,focus=-1,panX=0,panY=0,eye=0},bounds=[]){
  let orbit=view==='orbit', solo=orbit&&focus>=0&&!!bounds[focus];
  const parallel=!orbit&&!s.cross,pair=parallel&&!!s.pair,array=parallel&&!pair;
@@ -51,11 +50,10 @@ function camera(s,{width:w,height:h,view='stereo',swing=0,azimuth=32,altitude=28
   if(pair)center+=eye*w*.25
  }
  const p0=(originStep-baseline*hor)/100,p1=originStep*kt/100;
- const layout=array?s.objects.map((o,i)=>{
-  const b=bounds[i];
-  if(!b||continuous.has(o.kind)||b.hi[0]-b.lo[0]>=100)return null;
-  return {x:o.x}
- }):[];
+ // Each repeat spans 100 world units. At camera depth q the distance
+ // between corresponding pixels is originStep - baseline * hor / d.
+ // Use that same local metric *within* a repeat: a 50-unit square always
+ // fills half of it, and a 46-unit foot always fills 46/50 of that square.
  function grid(q){
   if(!array)return hor;
   const d=Math.max(.5,1+kt*q);
@@ -64,18 +62,15 @@ function camera(s,{width:w,height:h,view='stereo',swing=0,azimuth=32,altitude=28
  const denom=q=>Math.max(.5,1+q*kt);
  function spacing(q){return grid(q)*100/denom(q)}
  function eyeGap(q){return pair?originStep-baseline*hor/denom(q):spacing(q)}
- function worldX(x,q,model){
-  return model?model.x+(x-model.x)*hor/grid(q):x
- }
  // Both eyes have the same orientation. The off-axis frusta converge at
  // q = 0. Use the actual inverse distance even at the near clip limit.
  function shift(q){
   return swing*.36*Fx*q/denom(q)+(pair?eye*.5*baseline*hor*(1-1/denom(q)):0)
  }
- function project(X,Y,Z,model,cycle=0){
+ function project(X,Y,Z,cycle=0){
   let x=X-x0,y=Y-y0,z=Z-z0,u=x*cs-z*sn,d=z*cs+x*sn,q=d+rake*y;
   let inv=1/denom(q);
-  return [center+grid(q)*(worldX(u,q,model)+cycle*100)*inv+shift(q),focusY+scale*(d*slant-y*up)*inv,q,inv]
+  return [center+grid(q)*(u+cycle*100)*inv+shift(q),focusY+scale*(d*slant-y*up)*inv,q,inv]
  }
  function ground(u,v,y){
   v-=focusY;
@@ -86,7 +81,7 @@ function camera(s,{width:w,height:h,view='stereo',swing=0,azimuth=32,altitude=28
  }
  const eyes=pair&&!eye?[-1,1].map(side=>camera(s,{width:w,height:h,view,swing,eye:side},bounds)):null;
  return {w,h,eyes,orbit,solo,x0,y0,z0,scale,hor,kt,focusY,center,slant,up,cs,sn,rake,swing:swing*.36*Fx,project,
-         parallel,array,pair,eye,shift,eyeGap,baseline,layout,grid,spacing,worldX,ground,p0,p1}
+         parallel,array,pair,eye,shift,eyeGap,baseline,grid,spacing,ground,p0,p1}
 }
 
 function salt(x,z){
@@ -198,11 +193,10 @@ function makeShadow(mesh,s,cam,light,quality){
  let B=blank(w,h,true);
  for(let i=0;i<t.length;i+=stride){
   if(idx>=0&&t[i+20]!==idx+1)continue;
-  const model=cam.layout[t[i+20]-1];
   let Y=t[i+1],y=t[i+7],v=t[i+13],
-   A=(cam.worldX(t[i],t[i+2]+cam.rake*Y,model)-Y*dx-x0)*sc,D=(t[i+2]-Y*dz-z0)*sc,
-   E=(cam.worldX(t[i+6],t[i+8]+cam.rake*y,model)-y*dx-x0)*sc,F=(t[i+8]-y*dz-z0)*sc,
-   G=(cam.worldX(t[i+12],t[i+14]+cam.rake*v,model)-v*dx-x0)*sc,H=(t[i+14]-v*dz-z0)*sc;
+   A=(t[i]-Y*dx-x0)*sc,D=(t[i+2]-Y*dz-z0)*sc,
+   E=(t[i+6]-y*dx-x0)*sc,F=(t[i+8]-y*dz-z0)*sc,
+   G=(t[i+12]-v*dx-x0)*sc,H=(t[i+14]-v*dz-z0)*sc;
   let start=repeat?Math.ceil(-Math.max(A,E,G)/w):idx<0?-1:0;
   let end=repeat?Math.floor(1-Math.min(A,E,G)/w):idx<0?1:0;
   for(let n=start;n<=end;n++){
@@ -230,11 +224,10 @@ function projectMesh(mesh,cam,buf,yOffset=0,xOffset=0){
  let xy=new Float64Array(12),j;
  for(let i=0;i<t.length;i+=stride){
   if(solo&&t[i+20]!==cam.object+1)continue;
-  const model=cam.layout[t[i+20]-1];
   for(let u=i,j=0;u<i+18;u+=6){
    let x=t[u]-x0,y=t[u+1]-y0,z=t[u+2]-z0;
    let d=x*sn+z*cs,q=d+rake*y,f=1/Math.max(.5,1+kt*q);
-   xy[j++]=center+(cam.worldX(x*cs-z*sn,q,model)*cam.grid(q)+q*swing)*f+(cam.pair?cam.eye*.5*cam.baseline*hor*(1-f):0);xy[j++]=fy+scale*(d*slant-y*up)*f;xy[j++]=q;xy[j++]=f;
+   xy[j++]=center+((x*cs-z*sn)*cam.grid(q)+q*swing)*f+(cam.pair?cam.eye*.5*cam.baseline*hor*(1-f):0);xy[j++]=fy+scale*(d*slant-y*up)*f;xy[j++]=q;xy[j++]=f;
   }
   let a=xy[0],b=xy[1],d=xy[2],k=xy[3],A=xy[4],B=xy[5],D=xy[6],K=xy[7],X=xy[8],Y=xy[9],Z=xy[10],T=xy[11];
   if(orbit){
@@ -300,24 +293,25 @@ function shade(buf,scene,cam,mesh,light,sh,opts,output,hit,x0,y0,first,last,regi
  let lx=light.x,ly=light.y,lz=light.z;
  function surface(index,pair,column,row,X,Y){
    let i=id[index],n=0;if(orbit){n=i%stride-1;i-=n+1}
-   const object=t[i+20],q=(depth[index]+depth[pair])*.5;
+   const q=(depth[index]+depth[pair])*.5;
    if(depthOnly){const value=clamp(Math.round(134+q*232/scene.span),9,255);return 0xff000000|value*65793}
    const vy=(slant-kt*(Y-cam.focusY)/scale)/(up+slant*rake),vz=1-rake*vy;
    const a=(u[index]+u[pair])*.5,b=(v[index]+v[pair])*.5,c=1-a-b;
    let x=t[i]*c+t[i+6]*a+t[i+12]*b+n*100,y=t[i+1]*c+t[i+7]*a+t[i+13]*b,z=t[i+2]*c+t[i+8]*a+t[i+14]*b;
    let nx=t[i+3]*c+t[i+9]*a+t[i+15]*b,ny=t[i+4]*c+t[i+10]*a+t[i+16]*b,nz=t[i+5]*c+t[i+11]*a+t[i+17]*b;
-   let vx=((X-center)*kt-cam.swing)/hor,shadowX=x;
+   let vx=((X-center)*kt-cam.swing)/hor;
    if(cam.pair){
     const eye=X<cam.w/2?-1:1;
     vx-=eye*(cam.w*.25/hor+cam.baseline*.5)*kt
    }else if(cam.array){
-    const model=cam.layout[object-1],g=cam.grid(q),U=X-center;
+    const g=cam.grid(q),U=X-center;
     const d=Math.max(.5,1+kt*q),slope=g===cam.p0+cam.p1*q?cam.p1:g*kt/d;
-    // Differentiate the local projection along a view ray for speculars.
-    const offset=model?(x-model.x)*hor:0;
-    const anchor=(U*d-q*cam.swing-offset)/g;
-    vx=(U*kt-cam.swing-anchor*slope)/(model?hor:g);
-    shadowX=cam.worldX(x,q,model)
+    // Recover the ray's horizontal coordinate. The grid is non-linear
+    // across a triangle, so interpolating X alone would let the shadow
+    // and marble texture drift relative to the piece on a large tile.
+    const rayX=(U*d-q*cam.swing)/g;
+    x=rayX-100*Math.round((rayX-x)/100);
+    vx=(U*kt-cam.swing-rayX*slope)/g
    }
    let ex=vx*cs+vz*sn,ey=vy,ez=vz*cs-vx*sn;
    let f=1/Math.sqrt(ex*ex+ey*ey+ez*ez);ex*=f;ey*=f;ez*=f;
@@ -325,7 +319,7 @@ function shade(buf,scene,cam,mesh,light,sh,opts,output,hit,x0,y0,first,last,regi
    nx*=nf;ny*=nf;nz*=nf;
    let col=t[i+18],m=t[i+19],r=col>>16,g=col>>8&255,bl=col&255;
    let dot=nx*lx+ny*ly+nz*lz,ndv=Math.max(0,nx*ex+ny*ey+nz*ez);
-   let shadow=sh&&dot>0?getShadow(sh,shadowX,y,z,dot):0;
+   let shadow=sh&&dot>0?getShadow(sh,x,y,z,dot):0;
    let sun=Math.sqrt(Math.max(.001,dot))*(1-shadow*.955);
    // Neighbours in the other eye must never contribute contact shadows.
    let ao=rough||cam.pair&&Math.abs(X-center)<3*step?1:ambient(buf,index,column,row,depth[index],step);

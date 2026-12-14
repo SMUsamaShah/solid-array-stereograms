@@ -83,7 +83,7 @@ class Channel{
  constructor(){
   this.worker=null;this.task=null;this.waiting=null;this.rev=-1;
   try{
-   this.worker=new Worker('render-worker.js');
+   this.worker=new Worker('render-worker.js?v=6');
    this.worker.onmessage=e=>this.complete(e.data);
    this.worker.onerror=e=>{
     e.preventDefault();this.worker?.terminate();this.worker=null;
@@ -257,7 +257,7 @@ function modes(){
  $('one').disabled=!current()||current().hidden;
  if($('one').disabled)isolated=false;
  $('one').classList.toggle('on',isolated);$('whole').classList.toggle('on',!isolated);
- $('range').querySelector('input').disabled=mode==='orbit';$('pitch').querySelector('input').disabled=mode==='orbit';
+ all('#controls input[type=range]').forEach(el=>el.disabled=mode==='orbit');
  $('viewing').disabled=mode==='orbit';
  $('controls').classList.toggle('orbiting',mode==='orbit');
  if(current()&&ins.dataset.isolated!==String(mode==='orbit'&&isolated))inspector();
@@ -279,6 +279,9 @@ function bindSliders(sel,obj,preview,finish){
   input.onchange=()=>finish?.(input.dataset.key)
  })
 }
+function lensControl(s){
+ return s.cross?'':slider('perspective','Perspective',10,50,s.perspective,'%')
+}
 function controls(){
  $('projectName').textContent=scene.title;
  $('viewing').value=scene.cross?'cross':scene.pair?'pair':'parallel';
@@ -290,6 +293,9 @@ function controls(){
  };
  $('pitch').innerHTML=slider('pitch',scene.pair?'Scene scale':'Repeat width',165,455,scene.pitch,' px');
  $('range').innerHTML=slider('range',scene.cross?'Depth range':'Stereo depth',0,45,scene.range,'%');
+ $('controls').classList.toggle('hasLens',!scene.cross);
+ $('perspective').hidden=scene.cross;
+ $('perspective').innerHTML=lensControl(scene);
  bindSliders('#controls',scene,()=>update(true),()=>{commit();update()})
 }
 function thumbnail(kind){
@@ -358,7 +364,7 @@ function activate(s){
 function chooseScene(i){
  activate(fresh(i));modal.close();commit();
  if(i===3)$('starter').hidden=true;
- if(i<3){$('starter').src='previews/'+scene.key+'.webp';$('starter').alt=scene.title;$('starter').hidden=false}
+ if(i<3){$('starter').src='previews/'+scene.key+'.webp?v=6';$('starter').alt=scene.title;$('starter').hidden=false}
  refresh(i<3);
  if(innerWidth<=860)window.scrollTo({top:0,behavior:'smooth'})
 }
@@ -485,7 +491,7 @@ $('scenes').onclick=()=>{
  show('3D scenes','<p class="hint">Choose a new scene. Undo returns to your current one.</p><div id="choices"></div>'+classic);
  scenes.forEach((p,i)=>{
   let b=document.createElement('button');b.className='card';
-  b.innerHTML='<img class="thumb" alt="" src="previews/'+p.key+'-sm.webp"><div><strong>'+p.title+'</strong><span class="muted">'+p.description+'</span></div>';
+  b.innerHTML='<img class="thumb" alt="" src="previews/'+p.key+'-sm.webp?v=6"><div><strong>'+p.title+'</strong><span class="muted">'+p.description+'</span></div>';
   b.onclick=()=>chooseScene(i);$('choices').append(b)
  })
 };
@@ -532,7 +538,7 @@ function editForm(object=null){
  (one?'<div class="paintSelect"><label class="field">Base color<input type="color" id="baseColor" value="'+l.color+'"></label><label class="field">Material<div class="select"><select id="finish"><option value="auto">Original</option><option value="polished">Polished</option><option value="matte">Matte</option><option value="marble">Marble</option><option value="metal">Metal</option><option value="gold">Gilded</option></select></div></label></div>':'')+
  '<div class="picker">'+(one?slider('sx','Width',10,320,l.sx,'%')+slider('sy','Height',10,320,l.sy,'%')+slider('sz','Thickness',10,900,l.sz,'%')+slider('yaw','Turn',-180,180,l.yaw,'°')+slider('tilt','Tilt',-180,180,l.tilt,'°')+slider('roll','Roll',-180,180,l.roll,'°'):
  slider('elev','View angle',6,68,copy.elev,'°')+slider('base','Horizon',180,1100,copy.base)+slider('scale','Vertical scale',100,500,copy.scale,'%')+slider('light','Sun angle',-85,85,copy.light,'°')+slider('haze','Haze',0,85,copy.haze,'%')+slider('span','Depth span',330,1200,copy.span)+
- (copy.cross?'':slider('perspective','Perspective',10,50,copy.perspective,'%'))+
+ lensControl(copy)+
  '<label class="field">Sky<input type="color" id="sky0" value="'+copy.sky[0]+'"></label><label class="field">Horizon color<input type="color" id="sky1" value="'+copy.sky[1]+'"></label>')+'</div>'+
  '<div class="actions"><button id="revert" class="outline">Reset</button><div class="spacer"></div><button id="cancel">Cancel</button><button id="apply" class="primary">Apply</button></div>');
  let canvas=$('modelLook'),az=28,alt=23,point,timer,rev=0;
@@ -656,9 +662,9 @@ $('export').onclick=()=>{
 $('guide').onclick=()=>{
  const gap=z=>Math.round(Optics.period(scene,z));
  show('Viewing and building in 3D','<h3>Find the third dot</h3><p>Choose Stereo and Parallel. Look through the picture until the two dots appear as three. Let the middle dot come into focus. Reduce zoom if the dots are too far apart.</p>'+
- '<h3>Parallel or Parallel pair?</h3><p>Parallel gives one continuous array. In a checkerboard with two squares per repeat, nearer squares have to be narrower so your eyes see them in front. The nearer rows grow taller as they approach.</p>'+
+ '<h3>Parallel or Parallel pair?</h3><p>Parallel gives one continuous array. Matching details sit closer together in the foreground. Each chessboard square spans half a repeat, so the near squares look narrower and taller. Move a piece to another row and its base keeps the same proportion of the square.</p>'+
  '<p>Parallel pair shows a separate camera view for each eye. The foreground gets wider and taller. Look through the pair until the two central views merge. Tap Fit or zoom out if needed.</p>'+
- '<p>In both parallel modes, Stereo depth sets the separation of the virtual cameras relative to a repeat at the default depth span. Perspective in Camera & light sets how much the camera shrinks distant objects. Cross-eyed uses its original projection.</p>'+
+ '<p>Below the picture, use Stereo depth to change the separation between the two viewpoints. Perspective controls how strongly the rows recede into the distance. Both sliders appear in Parallel and Parallel pair. Cross-eyed has a single Depth range slider.</p>'+
  '<h3>Look around a model</h3><p>Tap a tower or a chess piece. Select Orbit 3D and drag to turn it. Object shows the selected mesh. Scene shows three neighbouring sections together. Choose Stereo to return.</p>'+
  '<h3>How the solid array works</h3><p>The world repeats every 100 units along X. Each mesh point projects differently from neighbouring viewpoints. A surface hidden by a column in one view can appear through an arch in the next.</p>'+
  '<p>In your 1800 px export, matching points on the ground are '+gap(-140)+' px apart at the back (Z = −140) and '+gap(140)+' px apart at the front (Z = 140).</p>'+
@@ -685,7 +691,7 @@ async function start(){
  }
  else try{let data=await readStored();if(data){activate(validate(data));restored=true}}catch{}
  if(restored||custom||scene.key==='empty')$('starter').hidden=true;
- else{$('starter').src='previews/'+scene.key+'.webp';$('starter').alt=scene.title}
+ else{$('starter').src='previews/'+scene.key+'.webp?v=6';$('starter').alt=scene.title}
  latest=snapshot(scene);refresh(!$('starter').hidden)
 }
 start();

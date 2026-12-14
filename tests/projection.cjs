@@ -31,15 +31,17 @@ for(const perspective of [10,25,40,50])for(const range of [0,10,34,45]){
   assert(ar[9].area>2*ar[0].area);
   for(const [name,rows] of [['Array',ar],['Pair',lr]])console.log(name,'back to front',rows.map(row=>Math.round(row.area)).join(' '))
  }
- // Absolute magnification comes from the lens. Subtract the position of
- // the model's origin to check that depth changes only the binocular shift.
- const pawn=mesh.bounds.length-1;
+ // A change in stereo baseline changes the array pitch. A model and
+ // its support must occupy the same fraction of that pitch. Each eye
+ // in the separate pair keeps the absolute pinhole magnification.
+ const zeroPair=O.camera({...s,pair:true,range:0},size,mesh.bounds);
  for(let z=-200;z<=200;z+=25){
-  const a=array.project(25,0,z,array.layout[pawn]);
-  const b=array.project(35,0,z,array.layout[pawn]);
-  const f=base.project(25,0,z,base.layout[pawn]);
-  const g=base.project(35,0,z,base.layout[pawn]);
-  close(b[0]-a[0],g[0]-f[0]);close(a[1],f[1]);
+  const a=array.project(25,0,z),f=base.project(25,0,z);
+  const width=c=>c.project(35,0,z)[0]-c.project(25,0,z)[0];
+  close(width(array)/array.spacing(z),width(base)/base.spacing(z));
+  close(width(left),width(zeroPair.eyes[0]));
+  close(width(right),width(zeroPair.eyes[1]));
+  close(a[1],f[1]);
   const l=left.project(25,0,z),r=right.project(25,0,z);
   close(l[1],r[1]);close(l[1],a[1]);
   close((l[0]+r[0])/2,pair.project(25,0,z)[0]);

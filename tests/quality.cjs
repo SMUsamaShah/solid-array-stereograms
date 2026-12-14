@@ -12,7 +12,7 @@ function grilles(s,mesh,frame){
  };
  const contrast=[];
  for(const repeat of [-1,0,1])for(const col of [-4,-3,-2,2,3,4])for(const side of [-1,1]){
-  const [x,y]=cam.project(col*11.11111+side*2.45,18,273+8.92+.13,null,repeat);
+  const [x,y]=cam.project(col*11.11111+side*2.45,18,273+8.92+.13,repeat);
   const bar=Math.max(Y(x,y),Y(x-.45,y),Y(x+.45,y));
   contrast.push(bar-(Y(x-2,y)+Y(x+2,y))/2)
  }
