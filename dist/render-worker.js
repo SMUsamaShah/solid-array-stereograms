@@ -1,5 +1,5 @@
 'use strict';
-importScripts('mesh.js','optics.js?v=6');
+importScripts('mesh.js','optics.js?v=7');
 let revision=-1,mesh,detail,scene,object,active=null;
 onmessage=e=>{
  const {id,version,settings,options,track,cancel}=e.data;

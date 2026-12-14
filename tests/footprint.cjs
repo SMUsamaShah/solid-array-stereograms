@@ -1,4 +1,6 @@
 'use strict';
+// This checks relative placement, not preservation of model proportions.
+// See PROJECTION.md for the unresolved distortion in Parallel.
 // Drag the same rook from the back row to the front. Measure independent
 // scanlines of the actual board and piece so this fails if the rasterizer
 // applies a different transform to either one, even if camera.project is OK.

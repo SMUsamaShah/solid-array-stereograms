@@ -42,9 +42,7 @@ function slideUI(el,v=+el.value){
 }
 function arrange(){
  let pad=focus?0:innerWidth<=620?10:innerWidth<=860?16:parseFloat(getComputedStyle(document.querySelector('.toolbar')).paddingLeft);
- // Keep the two view centres close enough for a first attempt at fusion.
- const pairFit=scene.pair&&mode!=='orbit'?420:Infinity;
- let w=Math.min(area.clientWidth-2*pad,area.clientHeight*W/H,pairFit)*(mode==="orbit"?1:zoom);
+ let w=Math.min(area.clientWidth-2*pad,area.clientHeight*W/H)*(mode==="orbit"?1:zoom);
  let maxX=Math.max(0,(w-area.clientWidth)/2+pad),maxY=Math.max(0,(w*H/W-area.clientHeight)/2);
  panX=limit(panX,-maxX,maxX);panY=limit(panY,-maxY,maxY);
  Object.assign($('sheet').style,{width:w+'px',left:'calc(50% + '+panX+'px)',top:'calc(50% + '+panY+'px)'});
@@ -52,10 +50,10 @@ function arrange(){
 }
 new ResizeObserver(arrange).observe(area);
 function placeLabel(){
- $('status').textContent=mode==='orbit'?('Drag to orbit '+(isolated&&current()?current().name:'the scene')):mode==='depth'?'White is near · Black is far':mode==='wiggle'?'Moving view · Switch to Stereo to free-view':zoom>1?'Drag to pan · Fit to edit':scene.pair?($('dots').checked?'Look through both dots to merge the two views.':'Look through the pair to merge the views.'):(scene.cross?'Cross your eyes gently':'Look through the image')+($('dots').checked?' until the dots merge.':' to see depth.')
+ $('status').textContent=mode==='orbit'?('Drag to orbit '+(isolated&&current()?current().name:'the scene')):mode==='depth'?'White is near · Black is far':mode==='wiggle'?'Moving view · Switch to Stereo to free-view':zoom>1?'Drag to pan · Fit to edit':(scene.cross?'Cross your eyes gently':'Look through the image')+($('dots').checked?' until the dots merge.':' to see depth.')
 }
 function guideGap(s){
- return s.pair?.5:Optics.period(s,-s.span*.34)/W
+ return Optics.period(s,-s.span*.34)/W
 }
 function dots(){
  let e=$('marksOverlay');
@@ -83,7 +81,7 @@ class Channel{
  constructor(){
   this.worker=null;this.task=null;this.waiting=null;this.rev=-1;
   try{
-   this.worker=new Worker('render-worker.js?v=6');
+   this.worker=new Worker('render-worker.js?v=7');
    this.worker.onmessage=e=>this.complete(e.data);
    this.worker.onerror=e=>{
     e.preventDefault();this.worker?.terminate();this.worker=null;
@@ -284,14 +282,12 @@ function lensControl(s){
 }
 function controls(){
  $('projectName').textContent=scene.title;
- $('viewing').value=scene.cross?'cross':scene.pair?'pair':'parallel';
+ $('viewing').value=scene.cross?'cross':'parallel';
  $('viewing').onchange=()=>{
-  const pair=$('viewing').value==='pair';
-  if(pair!==scene.pair){zoom=1;panX=0;panY=0;lastRender=null}
-  scene.pair=pair;scene.cross=$('viewing').value==='cross';
+  scene.cross=$('viewing').value==='cross';
   commit();controls();arrange();update()
  };
- $('pitch').innerHTML=slider('pitch',scene.pair?'Scene scale':'Repeat width',165,455,scene.pitch,' px');
+ $('pitch').innerHTML=slider('pitch','Repeat width',165,455,scene.pitch,' px');
  $('range').innerHTML=slider('range',scene.cross?'Depth range':'Stereo depth',0,45,scene.range,'%');
  $('controls').classList.toggle('hasLens',!scene.cross);
  $('perspective').hidden=scene.cross;
@@ -364,7 +360,7 @@ function activate(s){
 function chooseScene(i){
  activate(fresh(i));modal.close();commit();
  if(i===3)$('starter').hidden=true;
- if(i<3){$('starter').src='previews/'+scene.key+'.webp?v=6';$('starter').alt=scene.title;$('starter').hidden=false}
+ if(i<3){$('starter').src='previews/'+scene.key+'.webp?v=7';$('starter').alt=scene.title;$('starter').hidden=false}
  refresh(i<3);
  if(innerWidth<=860)window.scrollTo({top:0,behavior:'smooth'})
 }
@@ -434,7 +430,7 @@ area.onpointerdown=e=>{
  }else if(zoom<=1&&!focus&&!e.shiftKey&&ix&&mode!=='wiggle'){
   let l=scene.objects[ix-1];if(l){
    select(l.id);
-   let cam=Optics.camera(scene,{width:W,height:H,eye:scene.pair?(u<.5?-1:1):0});
+   let cam=Optics.camera(scene,{width:W,height:H});
    let P=cam.project(l.x,l.y,l.z),gap=cam.spacing(P[2]),cycle=Math.round((W*u-P[0])/gap);
    Object.assign(drag,{l,cam,U:P[0]+gap*cycle,V:P[1]})
   }
@@ -491,7 +487,7 @@ $('scenes').onclick=()=>{
  show('3D scenes','<p class="hint">Choose a new scene. Undo returns to your current one.</p><div id="choices"></div>'+classic);
  scenes.forEach((p,i)=>{
   let b=document.createElement('button');b.className='card';
-  b.innerHTML='<img class="thumb" alt="" src="previews/'+p.key+'-sm.webp?v=6"><div><strong>'+p.title+'</strong><span class="muted">'+p.description+'</span></div>';
+  b.innerHTML='<img class="thumb" alt="" src="previews/'+p.key+'-sm.webp?v=7"><div><strong>'+p.title+'</strong><span class="muted">'+p.description+'</span></div>';
   b.onclick=()=>chooseScene(i);$('choices').append(b)
  })
 };
@@ -594,10 +590,10 @@ function validate(s){
  const valid=(x,lo,hi)=>Number.isFinite(x)&&x>=lo&&x<=hi;
  const color=v=>typeof v==='string'&&/^#[0-9a-f]{6}$/i.test(v);
  if(s.format!=='solid-array-1'||!scenes.some(a=>a.key===s.key)||typeof s.title!=='string'||typeof s.cross!=='boolean'||!Array.isArray(s.sky)||s.sky.length!==2||!s.sky.every(color)||!Array.isArray(s.objects))throw Error();
- // Older saved projects contain just the cross-eyed flag.
- if(s.pair===undefined)s.pair=false;
+ // Retain older scenes after removing the separate pair view.
+ delete s.pair;
  if(s.perspective===undefined)s.perspective=40;
- if(typeof s.pair!=='boolean'||s.pair&&s.cross||!valid(s.perspective,10,50))throw Error();
+ if(!valid(s.perspective,10,50))throw Error();
  for(let [k,min,max] of [['pitch',165,455],['range',0,45],['base',180,1100],['scale',100,500],['elev',6,68],['span',330,1200],['haze',0,85],['light',-85,85]])if(!valid(s[k],min,max))throw Error();
  let ids=new Set();
  for(let l of s.objects){
@@ -633,7 +629,7 @@ $('export').onclick=()=>{
  $('kind').onchange=()=>{
   $('include').hidden=$('kind').value!=='stereo';
   $('aaField').hidden=$('kind').value==='depth';
-  $('exportHint').textContent=$('kind').value==='orbit'?'Renders the current orbit camera.':$('kind').value==='depth'?'Exports the visible 3D surfaces as grayscale depth.':scene.pair?'Exports the left and right views side by side in one PNG. The resolution is for the whole pair.':'Exports the full '+(scene.cross?'cross-eyed':'parallel')+' stereogram regardless of zoom. Adjust display size when viewing.'
+  $('exportHint').textContent=$('kind').value==='orbit'?'Renders the current orbit camera.':$('kind').value==='depth'?'Exports the visible 3D surfaces as grayscale depth.':'Exports the full '+(scene.cross?'cross-eyed':'parallel')+' stereogram regardless of zoom. Adjust display size when viewing.'
  };
  $('kind').onchange();
  $('png').onclick=()=>{
@@ -652,7 +648,7 @@ $('export').onclick=()=>{
     if(marks&&kind==='stereo')drawDots(c,jobScene);
     let blob=await new Promise(resolve=>c.toBlob(resolve,'image/png'));if(!blob)throw Error();
     if($('png')!==btn||!modal.open)return;
-    download(blob,name+'-'+(jobScene.pair&&kind==='stereo'?'parallel-pair':kind)+'.png');modal.close();say('PNG ready')
+    download(blob,name+'-'+kind+'.png');modal.close();say('PNG ready')
    }catch{modal.close();say('Could not render. Try a smaller resolution.')}
   },++detailVersion,progress=>{
    if($('png')===btn&&modal.open)btn.textContent='Rendering '+Math.round(progress*100)+'%'
@@ -662,9 +658,8 @@ $('export').onclick=()=>{
 $('guide').onclick=()=>{
  const gap=z=>Math.round(Optics.period(scene,z));
  show('Viewing and building in 3D','<h3>Find the third dot</h3><p>Choose Stereo and Parallel. Look through the picture until the two dots appear as three. Let the middle dot come into focus. Reduce zoom if the dots are too far apart.</p>'+
- '<h3>Parallel or Parallel pair?</h3><p>Parallel gives one continuous array. Matching details sit closer together in the foreground. Each chessboard square spans half a repeat, so the near squares look narrower and taller. Move a piece to another row and its base keeps the same proportion of the square.</p>'+
- '<p>Parallel pair shows a separate camera view for each eye. The foreground gets wider and taller. Look through the pair until the two central views merge. Tap Fit or zoom out if needed.</p>'+
- '<p>Below the picture, use Stereo depth to change the separation between the two viewpoints. Perspective controls how strongly the rows recede into the distance. Both sliders appear in Parallel and Parallel pair. Cross-eyed has a single Depth range slider.</p>'+
+ '<h3>Viewing method</h3><p>Choose Parallel to look through the image or Cross-eyed to focus in front of it. The two methods need opposite changes in the distance between matching details as depth changes.</p>'+
+ '<p>Below the picture, use Repeat width to adjust how far apart matching details appear. In Parallel, Stereo depth changes their separation across the scene. Perspective changes the vertical foreshortening. The current Parallel renderer also changes horizontal scale with depth, which can distort model proportions. Cross-eyed has a single Depth range slider.</p>'+
  '<h3>Look around a model</h3><p>Tap a tower or a chess piece. Select Orbit 3D and drag to turn it. Object shows the selected mesh. Scene shows three neighbouring sections together. Choose Stereo to return.</p>'+
  '<h3>How the solid array works</h3><p>The world repeats every 100 units along X. Each mesh point projects differently from neighbouring viewpoints. A surface hidden by a column in one view can appear through an arch in the next.</p>'+
  '<p>In your 1800 px export, matching points on the ground are '+gap(-140)+' px apart at the back (Z = −140) and '+gap(140)+' px apart at the front (Z = 140).</p>'+
@@ -684,14 +679,14 @@ async function start(){
    demo.range=Number(range);custom=demo.range!==scenes[preset].range
   }
   const view=params.get('view');
-  if(view==='pair'||view==='cross'){
-   demo.pair=view==='pair';demo.cross=view==='cross';custom=true
+  if(view==='cross'){
+   demo.cross=true;custom=true
   }
   activate(demo);try{history.replaceState(null,'',location.pathname)}catch{}
  }
  else try{let data=await readStored();if(data){activate(validate(data));restored=true}}catch{}
  if(restored||custom||scene.key==='empty')$('starter').hidden=true;
- else{$('starter').src='previews/'+scene.key+'.webp?v=6';$('starter').alt=scene.title}
+ else{$('starter').src='previews/'+scene.key+'.webp?v=7';$('starter').alt=scene.title}
  latest=snapshot(scene);refresh(!$('starter').hidden)
 }
 start();

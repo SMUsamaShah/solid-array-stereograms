@@ -105,7 +105,7 @@ button.active,button:hover.active{background:#243d36;color:var(--accent);border-
 }
 
 
-/* Keep the two optical controls together in both parallel modes. */
+/* Keep the two optical controls together beside the viewing method. */
 #controls.hasLens{grid-template-columns:minmax(132px,.78fr) repeat(3,minmax(0,1fr)) auto;gap:clamp(12px,1.45vw,28px)}
 @media(min-width:721px) and (max-width:1130px){
  #controls.hasLens .slider .between{display:grid;gap:1px}
