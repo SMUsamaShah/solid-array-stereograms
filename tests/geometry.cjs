@@ -72,7 +72,10 @@ for(const sceneIndex of [0,1,2]){
    const c=O.camera({...scene,cross},size,mesh.bounds);
    const far=s.span*(cross?.5:-.5);
    near(c.spacing(far),scene.pitch);
-   near(c.spacing(-far),scene.pitch*(1-range*.01));
+   // A parallel baseline of B units acts on the difference between
+   // projected near and far scales. Cross retains its original gap formula.
+   const reduction=cross?range*.01:(range/100)*(scene.perspective/100);
+   near(c.spacing(-far),scene.pitch*(1-reduction));
    for(const y of [0,25])for(const z of [-125,75,175])for(const n of [-2,0,3]){
     const x=pawn.x+100*n,[u,v]=c.project(x,y,z);
     const [X,Z]=c.ground(u,v,y);

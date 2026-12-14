@@ -42,7 +42,9 @@ function slideUI(el,v=+el.value){
 }
 function arrange(){
  let pad=focus?0:innerWidth<=620?10:innerWidth<=860?16:parseFloat(getComputedStyle(document.querySelector('.toolbar')).paddingLeft);
- let w=Math.min(area.clientWidth-2*pad,area.clientHeight*W/H)*(mode==="orbit"?1:zoom);
+ // Keep the two view centres close enough for a first attempt at fusion.
+ const pairFit=scene.pair&&mode!=='orbit'?420:Infinity;
+ let w=Math.min(area.clientWidth-2*pad,area.clientHeight*W/H,pairFit)*(mode==="orbit"?1:zoom);
  let maxX=Math.max(0,(w-area.clientWidth)/2+pad),maxY=Math.max(0,(w*H/W-area.clientHeight)/2);
  panX=limit(panX,-maxX,maxX);panY=limit(panY,-maxY,maxY);
  Object.assign($('sheet').style,{width:w+'px',left:'calc(50% + '+panX+'px)',top:'calc(50% + '+panY+'px)'});
@@ -50,10 +52,10 @@ function arrange(){
 }
 new ResizeObserver(arrange).observe(area);
 function placeLabel(){
- $('status').textContent=mode==='orbit'?('Drag to orbit '+(isolated&&current()?current().name:'the scene')):mode==='depth'?'White is near · Black is far':mode==='wiggle'?'Moving view · Switch to Stereo to free-view':zoom>1?'Drag to pan · Fit to edit':(scene.cross?'Cross your eyes gently':'Look through the image')+($('dots').checked?' until the dots merge.':' to see depth.')
+ $('status').textContent=mode==='orbit'?('Drag to orbit '+(isolated&&current()?current().name:'the scene')):mode==='depth'?'White is near · Black is far':mode==='wiggle'?'Moving view · Switch to Stereo to free-view':zoom>1?'Drag to pan · Fit to edit':scene.pair?($('dots').checked?'Look through both dots to merge the two views.':'Look through the pair to merge the views.'):(scene.cross?'Cross your eyes gently':'Look through the image')+($('dots').checked?' until the dots merge.':' to see depth.')
 }
 function guideGap(s){
- return Optics.period(s,-s.span*.34)/W
+ return s.pair?.5:Optics.period(s,-s.span*.34)/W
 }
 function dots(){
  let e=$('marksOverlay');
@@ -279,10 +281,15 @@ function bindSliders(sel,obj,preview,finish){
 }
 function controls(){
  $('projectName').textContent=scene.title;
- $('viewing').value=scene.cross?'cross':'parallel';
- $('viewing').onchange=()=>{scene.cross=$('viewing').value==='cross';commit();update()};
- $('pitch').innerHTML=slider('pitch','Repeat width',165,455,scene.pitch,' px');
- $('range').innerHTML=slider('range','Depth range',0,45,scene.range,'%');
+ $('viewing').value=scene.cross?'cross':scene.pair?'pair':'parallel';
+ $('viewing').onchange=()=>{
+  const pair=$('viewing').value==='pair';
+  if(pair!==scene.pair){zoom=1;panX=0;panY=0;lastRender=null}
+  scene.pair=pair;scene.cross=$('viewing').value==='cross';
+  commit();controls();arrange();update()
+ };
+ $('pitch').innerHTML=slider('pitch',scene.pair?'Scene scale':'Repeat width',165,455,scene.pitch,' px');
+ $('range').innerHTML=slider('range',scene.cross?'Depth range':'Stereo depth',0,45,scene.range,'%');
  bindSliders('#controls',scene,()=>update(true),()=>{commit();update()})
 }
 function thumbnail(kind){
@@ -421,7 +428,7 @@ area.onpointerdown=e=>{
  }else if(zoom<=1&&!focus&&!e.shiftKey&&ix&&mode!=='wiggle'){
   let l=scene.objects[ix-1];if(l){
    select(l.id);
-   let cam=Optics.camera(scene,{width:W,height:H});
+   let cam=Optics.camera(scene,{width:W,height:H,eye:scene.pair?(u<.5?-1:1):0});
    let P=cam.project(l.x,l.y,l.z),gap=cam.spacing(P[2]),cycle=Math.round((W*u-P[0])/gap);
    Object.assign(drag,{l,cam,U:P[0]+gap*cycle,V:P[1]})
   }
@@ -525,6 +532,7 @@ function editForm(object=null){
  (one?'<div class="paintSelect"><label class="field">Base color<input type="color" id="baseColor" value="'+l.color+'"></label><label class="field">Material<div class="select"><select id="finish"><option value="auto">Original</option><option value="polished">Polished</option><option value="matte">Matte</option><option value="marble">Marble</option><option value="metal">Metal</option><option value="gold">Gilded</option></select></div></label></div>':'')+
  '<div class="picker">'+(one?slider('sx','Width',10,320,l.sx,'%')+slider('sy','Height',10,320,l.sy,'%')+slider('sz','Thickness',10,900,l.sz,'%')+slider('yaw','Turn',-180,180,l.yaw,'°')+slider('tilt','Tilt',-180,180,l.tilt,'°')+slider('roll','Roll',-180,180,l.roll,'°'):
  slider('elev','View angle',6,68,copy.elev,'°')+slider('base','Horizon',180,1100,copy.base)+slider('scale','Vertical scale',100,500,copy.scale,'%')+slider('light','Sun angle',-85,85,copy.light,'°')+slider('haze','Haze',0,85,copy.haze,'%')+slider('span','Depth span',330,1200,copy.span)+
+ (copy.cross?'':slider('perspective','Perspective',10,50,copy.perspective,'%'))+
  '<label class="field">Sky<input type="color" id="sky0" value="'+copy.sky[0]+'"></label><label class="field">Horizon color<input type="color" id="sky1" value="'+copy.sky[1]+'"></label>')+'</div>'+
  '<div class="actions"><button id="revert" class="outline">Reset</button><div class="spacer"></div><button id="cancel">Cancel</button><button id="apply" class="primary">Apply</button></div>');
  let canvas=$('modelLook'),az=28,alt=23,point,timer,rev=0;
@@ -557,7 +565,7 @@ function editForm(object=null){
   if(one)Object.assign(l,{sx:100,sy:100,sz:100,tilt:0,roll:0,yaw:0,finish:'auto',color:catalog[l.kind]?.[1]||'#dc9e71'});
   else{
    const defaults=fresh(scenes.findIndex(s=>s.key===copy.key));
-   for(let k of ['base','scale','span','light','haze','sky','elev'])copy[k]=defaults[k]
+   for(let k of ['base','scale','span','light','haze','sky','elev','perspective'])copy[k]=defaults[k]
   }
   init()
  };
@@ -580,6 +588,10 @@ function validate(s){
  const valid=(x,lo,hi)=>Number.isFinite(x)&&x>=lo&&x<=hi;
  const color=v=>typeof v==='string'&&/^#[0-9a-f]{6}$/i.test(v);
  if(s.format!=='solid-array-1'||!scenes.some(a=>a.key===s.key)||typeof s.title!=='string'||typeof s.cross!=='boolean'||!Array.isArray(s.sky)||s.sky.length!==2||!s.sky.every(color)||!Array.isArray(s.objects))throw Error();
+ // Older saved projects contain just the cross-eyed flag.
+ if(s.pair===undefined)s.pair=false;
+ if(s.perspective===undefined)s.perspective=40;
+ if(typeof s.pair!=='boolean'||s.pair&&s.cross||!valid(s.perspective,10,50))throw Error();
  for(let [k,min,max] of [['pitch',165,455],['range',0,45],['base',180,1100],['scale',100,500],['elev',6,68],['span',330,1200],['haze',0,85],['light',-85,85]])if(!valid(s[k],min,max))throw Error();
  let ids=new Set();
  for(let l of s.objects){
@@ -615,7 +627,7 @@ $('export').onclick=()=>{
  $('kind').onchange=()=>{
   $('include').hidden=$('kind').value!=='stereo';
   $('aaField').hidden=$('kind').value==='depth';
-  $('exportHint').textContent=$('kind').value==='orbit'?'Renders the current orbit camera.':$('kind').value==='depth'?'Exports the visible 3D surfaces as grayscale depth.':'Exports the full '+(scene.cross?'cross-eyed':'parallel')+' stereogram regardless of zoom. Adjust display size when viewing.'
+  $('exportHint').textContent=$('kind').value==='orbit'?'Renders the current orbit camera.':$('kind').value==='depth'?'Exports the visible 3D surfaces as grayscale depth.':scene.pair?'Exports the left and right views side by side in one PNG. The resolution is for the whole pair.':'Exports the full '+(scene.cross?'cross-eyed':'parallel')+' stereogram regardless of zoom. Adjust display size when viewing.'
  };
  $('kind').onchange();
  $('png').onclick=()=>{
@@ -634,7 +646,7 @@ $('export').onclick=()=>{
     if(marks&&kind==='stereo')drawDots(c,jobScene);
     let blob=await new Promise(resolve=>c.toBlob(resolve,'image/png'));if(!blob)throw Error();
     if($('png')!==btn||!modal.open)return;
-    download(blob,name+'-'+kind+'.png');modal.close();say('PNG ready')
+    download(blob,name+'-'+(jobScene.pair&&kind==='stereo'?'parallel-pair':kind)+'.png');modal.close();say('PNG ready')
    }catch{modal.close();say('Could not render. Try a smaller resolution.')}
   },++detailVersion,progress=>{
    if($('png')===btn&&modal.open)btn.textContent='Rendering '+Math.round(progress*100)+'%'
@@ -642,14 +654,18 @@ $('export').onclick=()=>{
  }
 };
 $('guide').onclick=()=>{
- show('Viewing and building in 3D','<h3>Find the third dot</h3><p>Choose Stereo and Parallel. Look through the picture until the two dots appear as three. Let the middle dot come into focus. Reduce zoom or repeat width if the gap is too wide. Try full screen in landscape on a phone.</p>'+
+ const gap=z=>Math.round(Optics.period(scene,z));
+ show('Viewing and building in 3D','<h3>Find the third dot</h3><p>Choose Stereo and Parallel. Look through the picture until the two dots appear as three. Let the middle dot come into focus. Reduce zoom if the dots are too far apart.</p>'+
+ '<h3>Parallel or Parallel pair?</h3><p>Parallel gives one continuous array. In a checkerboard with two squares per repeat, nearer squares have to be narrower so your eyes see them in front. The nearer rows grow taller as they approach.</p>'+
+ '<p>Parallel pair shows a separate camera view for each eye. The foreground gets wider and taller. Look through the pair until the two central views merge. Tap Fit or zoom out if needed.</p>'+
+ '<p>In both parallel modes, Stereo depth sets the separation of the virtual cameras relative to a repeat at the default depth span. Perspective in Camera & light sets how much the camera shrinks distant objects. Cross-eyed uses its original projection.</p>'+
  '<h3>Look around a model</h3><p>Tap a tower or a chess piece. Select Orbit 3D and drag to turn it. Object shows the selected mesh. Scene shows three neighbouring sections together. Choose Stereo to return.</p>'+
- '<h3>How the solid array works</h3><p>The 3D world repeats every 100 units along X. Each point on a mesh projects a little differently in every repeat. Your eyes pair neighbouring views. In Parallel, near copies sit closer together. The checks on a continuous board narrow towards you while individual pieces keep their own perspective. Surfaces that are hidden behind a column in one view can appear through an arch in the next.</p>'+
- '<p>At ground level in this scene, two points 100 units apart on X appear '+Math.round(Optics.period(scene,-140))+' pixels apart at Z = −140 and '+Math.round(Optics.period(scene,140))+' pixels apart at Z = 140 in an 1800 px export.</p>'+
+ '<h3>How the solid array works</h3><p>The world repeats every 100 units along X. Each mesh point projects differently from neighbouring viewpoints. A surface hidden by a column in one view can appear through an arch in the next.</p>'+
+ '<p>In your 1800 px export, matching points on the ground are '+gap(-140)+' px apart at the back (Z = −140) and '+gap(140)+' px apart at the front (Z = 140).</p>'+
  '<h3>Build a scene</h3><p>Add a mesh or import an OBJ or uncompressed GLB. Drag on the stereogram to move an object along the ground. Height moves it up. Positive Z brings it closer. Shape & finish adjusts the three physical dimensions and materials.</p>'+
  '<p>For a continuous wall, set the façade to its original width and rotation. Its ends line up with the next copy. Position a second façade behind it and add a connecting wing to form a courtyard.</p>'+
  '<h3>See fine details</h3><p>Pause after zooming or panning to let the visible area sharpen. Stereo and Orbit use 4× anti-aliasing after you finish editing. Choose 8× in Export for the finest edges. Higher resolutions and more samples take longer.</p>'+
- '<h3>Fine-tune</h3><p>Depth shows the nearest visible surface in each pixel. Wiggle shifts the viewpoint. Camera & light changes the viewing angle, framing and shadows. A smaller depth span concentrates the effect around the centre. If you see double, reduce Depth range.</p>'+
+ '<h3>Fine-tune</h3><p>Depth shows the nearest visible surface in each pixel. Wiggle shifts the viewpoint. Camera & light changes the viewing angle, framing and shadows. A smaller depth span increases the stereo effect. If you see double, reduce the depth setting.</p>'+
  '<p class="hint">F toggles full screen. O switches between Orbit and Stereo. Ctrl or ⌘ with Z undoes, Shift Z redoes and S saves a copy.</p>'+classic)
 };
 async function start(){
@@ -660,6 +676,10 @@ async function start(){
   const demo=fresh(preset),range=params.get('range');
   if(/^\d{1,2}$/.test(range)&&Number(range)<=45){
    demo.range=Number(range);custom=demo.range!==scenes[preset].range
+  }
+  const view=params.get('view');
+  if(view==='pair'||view==='cross'){
+   demo.pair=view==='pair';demo.cross=view==='cross';custom=true
   }
   activate(demo);try{history.replaceState(null,'',location.pathname)}catch{}
  }
