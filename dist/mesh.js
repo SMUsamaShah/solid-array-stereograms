@@ -523,7 +523,7 @@ const Solids=(()=>{
  ];
  function fresh(i=0){
   const {title,key,base,scale,pitch,range,span,elev,sky,light,haze,objects}=scenes[i];
-  return {format:'solid-array-1',title,key,base,scale,pitch,range,span,elev,sky:sky.slice(),light,haze,cross:false,perspective:40,objects:objects.map(a=>part(...a))}
+  return {format:'solid-array-1',title,key,base,scale,pitch,range,span,elev,sky:sky.slice(),light,haze,cross:false,objects:objects.map(a=>part(...a))}
  }
  return {stride,construct,scenes,fresh,catalog,part,clamp,uid};
 })();

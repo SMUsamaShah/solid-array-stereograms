@@ -42,55 +42,24 @@ for(const sceneIndex of [0,1,2]){
   }
  }
 }
-// Reproduce the 335 px report against the actual rasterised mesh. The
-// central pawn must occupy the same fraction of a check at every depth.
+// Preserve the original Cross-eyed camera exactly, and invert editing
+// coordinates for every visible Parallel view without altering the mesh.
 {
  const s=S.fresh(1),mesh=S.construct(s.objects),original=mesh.data.slice();
- const index=s.objects.findIndex(o=>o.kind==='pawn'),pawn=s.objects[index];
  const near=(a,b)=>assert(Math.abs(a-b)<1e-7,a+' differs from '+b);
- const pawnDiameter=mesh.bounds[index].hi[0]-mesh.bounds[index].lo[0];
- let lastHeight=0,lastGap=Infinity;
- for(const range of [0,10,20,34,45]){
-  const scene={...s,range,pitch:335},cam=O.camera(scene,size,mesh.bounds);
-  const B=O.blank(size.width,size.height);
-  O.projectMesh(mesh,cam,B);
-  const [cx]=cam.project(pawn.x,pawn.y,pawn.z),gap=cam.spacing(pawn.z);
-  let l=B.w,r=-1,t=B.h,b=-1;
-  for(let k=0;k<B.id.length;k++){
-   if(B.id[k]<0||mesh.data[B.id[k]+20]!==index+1)continue;
-   const x=k%B.w,y=Math.floor(k/B.w);
-   if(Math.abs(x-cx)>.45*gap)continue;
-   l=Math.min(l,x);r=Math.max(r,x);t=Math.min(t,y);b=Math.max(b,y)
-  }
-  const width=r-l+1,height=b-t+1;
-  // Include one pixel at each edge for rounding and the sloped rim.
-  assert(Math.abs(width-gap*pawnDiameter/100)<2, 'pawn base width '+width+' for repeat '+gap);
-  assert(height>=lastHeight&&gap<lastGap);
-  console.log('Parallel depth',range,'pawn',width,'x',height,'repeat interval',gap.toFixed(1));
-  lastHeight=height;lastGap=gap;
-  for(const cross of [false,true]){
-   const c=O.camera({...scene,cross},size,mesh.bounds);
-   const far=s.span*(cross?.5:-.5);
-   near(c.spacing(far),scene.pitch);
-   // A parallel baseline of B units acts on the difference between
-   // projected near and far scales. Cross retains its original gap formula.
-   const reduction=cross?range*.01:(range/100)*(scene.perspective/100);
-   near(c.spacing(-far),scene.pitch*(1-reduction));
-   for(const y of [0,25])for(const z of [-125,75,175])for(const n of [-2,0,3]){
-    const x=pawn.x+100*n,[u,v]=c.project(x,y,z);
-    const [X,Z]=c.ground(u,v,y);
-    near(X,x);near(Z,z);
-    if(cross){
-     // Original cross-eyed camera, including magnification and vertical placement.
-     const depth=range/(200-range),d=1-2*depth*(z+.29*y)/s.span;
-     near(u,900+scene.pitch*(1-depth)*x/(100*d));
-     near(v,s.base+s.scale*.01*(z*c.slant-y*c.up)/d)
-    }
+ for(const range of [0,10,20,34,45])for(const cross of [false,true]){
+  const scene={...s,range,pitch:335,cross},c=O.camera(scene,size,mesh.bounds);
+  for(const y of [0,25])for(const z of [-225,75,225])for(const n of [-2,0,2]){
+   const x=25,[u,v]=c.project(x,y,z,n),[X,Z]=c.ground(u,v,y,n);
+   near(X,x);near(Z,z);
+   if(cross){
+    const depth=range/(200-range),d=1-2*depth*(z+.29*y)/s.span;
+    near(u,900+scene.pitch*(1-depth)*(x+100*n)/(100*d));
+    near(v,s.base+s.scale*.01*(z*c.slant-y*c.up)/d)
    }
   }
  }
- assert.deepEqual(mesh.data,original);
- assert(lastHeight>210);
+ assert.deepEqual(mesh.data,original)
 }
 
 const joined=S.fresh(0);joined.objects=[S.part('palace')];

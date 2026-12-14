@@ -1,52 +1,75 @@
 'use strict';
 const assert=require('node:assert/strict'),S=require('../dist/mesh.js'),O=require('../dist/optics.js');
-const size={width:1800,height:1100},chess=S.fresh(1),mesh=S.construct(chess.objects);
-function close(a,b){assert(Math.abs(a-b)<1e-7,a+' vs '+b)}
-function checks(cam){
- const rows=[];
- for(let z=-250;z<250;z+=50){
-  const [u0,v0]=cam.project(0,0,z),[u1,v1]=cam.project(0,0,z+50);
-  const w0=cam.project(50,0,z)[0]-u0,w1=cam.project(50,0,z+50)[0]-u1;
-  const w=(w0+w1)/2,h=v1-v0;
-  rows.push({w,h,area:w*h});
- }
- return rows
-}
-for(const perspective of [10,25,40,50])for(const range of [0,10,34,45]){
- const s={...chess,perspective,range};
- const array=O.camera(s,size,mesh.bounds);
- const base=O.camera({...s,range:0},size,mesh.bounds);
- const ar=checks(array);
- for(let i=0;i<10;i++){
-  if(i){
-   assert(ar[i].area>ar[i-1].area&&ar[i].h>ar[i-1].h,'inverted panel in array');
+const size={width:1800,height:1100},base=S.fresh(1);
+const close=(a,b,label)=>assert(Math.abs(a-b)<1e-7,(label||'')+' '+a+' vs '+b);
+for(const range of [0,10,20,34,45]){
+ const s={...base,range},mesh=S.construct(s.objects);
+ const p=O.camera(s,size,mesh.bounds),c=O.camera({...s,cross:true},size,mesh.bounds);
+ // Framing may translate and uniformly zoom. Its aspect ratio and lens
+ // must remain the same as the normal Cross-eyed camera.
+ close(p.hor/p.scale,c.hor/c.scale,'lens aspect');
+ close(p.kt,c.kt,'lens depth');close(p.rake,c.rake,'camera angle');
+ const alpha=Math.atan(p.rake);
+ let aspect;
+ for(let z=-225;z<=225;z+=25){
+  const d=1+p.kt*z;
+  for(const eye of [-2,-1,0,1,2]){
+   // Independent rectified pinhole coordinates with a translated eye.
+   const normal=([x,y,z])=>{
+    const q=z+p.rake*y,d=Math.max(.5,1+p.kt*q);
+    return [p.center+eye*p.origin+p.hor*(x-100*eye)/d,
+     p.focusY+p.scale*(z*p.slant-y*p.up)/d]
+   };
+   for(const point of [[-25,0,z],[25,20,z],[0,80,z]]){
+    const actual=p.project(...point,eye),expected=normal(point);
+    close(actual[0],expected[0],'normal camera X');
+    close(actual[1],expected[1],'normal camera Y');
+    const [X,Z]=p.ground(actual[0],actual[1],point[1],eye);
+    close(X,point[0],'drag X');close(Z,z,'drag Z')
+   }
+   // Two perpendicular, equal-length segments at one camera depth.
+   // Their projected aspect cannot vary as they move through the scene.
+   const a=p.project(0,0,z,eye),b=p.project(1,0,z,eye);
+   const u=p.project(0,Math.cos(alpha),z-Math.sin(alpha),eye);
+   const ratio=(b[0]-a[0])/(a[1]-u[1]);
+   aspect??=ratio;close(ratio,aspect,'local solid proportions');
+  }
+  if(range&&z<225){
+   assert(p.spacing(z)>p.spacing(z+25),'Parallel depth order');
+   assert(c.spacing(z)<c.spacing(z+25),'Cross-eyed depth order');
+   const a=p.project(0,0,z),b=p.project(50,0,z);
+   const A=p.project(0,0,z+25),B=p.project(50,0,z+25);
+   assert(B[0]-A[0]>b[0]-a[0],'squares grow toward viewer');
   }
  }
- if(perspective===40&&range===45){
-  assert(ar[9].area>2*ar[0].area);
-  for(const [name,rows] of [['Array',ar]])console.log(name,'back to front',rows.map(row=>Math.round(row.area)).join(' '))
- }
- // Check array spacing and vertical framing. These checks do not
- // establish that projected solids have natural proportions.
- for(let z=-200;z<=200;z+=25){
-  const a=array.project(25,0,z),f=base.project(25,0,z);
-  const width=c=>c.project(35,0,z)[0]-c.project(25,0,z)[0];
-  close(width(array)/array.spacing(z),width(base)/base.spacing(z));
-  close(a[1],f[1]);
-  if(z&&range){
-   assert((array.spacing(z)-array.spacing(0))*z<0)
+ console.log('Depth',range,'normal lens, solid aspect, stereo order and dragging passed.')
+}
+// Rasterize each isolated rook in the array and compare its silhouette
+// against a single ordinary perspective camera at the matching eye.
+// This checks the entire 3D model, including its crown and circular foot.
+let masks=0;
+for(const z of [-225,25,225])for(const range of [10,45]){
+ const rook={...base.objects.find(o=>o.kind==='rook'),x:-25,z};
+ const s={...base,objects:[rook],range},mesh=S.construct(s.objects),cam=O.camera(s,size,mesh.bounds);
+ const array=O.blank(size.width,size.height);O.projectMesh(mesh,cam,array);
+ for(const eye of [-1,0,1]){
+  const reference=O.blank(size.width,size.height);
+  const pinhole={...cam,parallel:false,orbit:true,solo:true,object:0,
+   x0:100*eye,center:cam.center+eye*cam.origin};
+  O.projectMesh(mesh,pinhole,reference);
+  let changed=0,covered=0;
+  for(let k=0;k<reference.id.length;k++){
+   const hit=array.id[k]>=0&&Math.floor(array.instance[k]/64)-32===eye;
+   const expected=reference.id[k]>=0;
+   if(expected)covered++;
+   if(hit!==expected)changed++
   }
- }
- for(const o of chess.objects)for(const n of [-1,0,1]){
-  const x=o.x+100*n,[u,v]=array.project(x,12,o.z);
-  const [X,Z]=array.ground(u,v,12);
-  close(X,x);close(Z,o.z)
+  assert(covered>1000,'missing reference silhouette');
+  assert(changed<3,'array differs from normal camera by '+changed+' silhouette pixels');
+  masks++
  }
 }
-// Removed pair settings in older saved files must not revive that view.
-const old=O.camera({...chess,pair:true},size,mesh.bounds);
-const current=O.camera(chess,size,mesh.bounds);
-for(const x of [-50,0,50])for(const z of [-225,0,225]){
- assert.deepEqual(old.project(x,12,z),current.project(x,12,z))
-}
-console.log('Array spacing, vertical framing, selection and legacy settings passed.')
+console.log(masks,'complete rook silhouettes agree with ordinary perspective cameras.');
+const legacy=O.camera({...base,pair:true,perspective:50},size);
+const current=O.camera(base,size);
+assert.deepEqual(legacy.project(25,20,75),current.project(25,20,75));

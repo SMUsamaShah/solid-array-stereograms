@@ -10,19 +10,18 @@ function union(bounds){
  if(!Number.isFinite(lo[0]))return {lo:[-50,0,-50],hi:[50,100,50]};
  return {lo,hi}
 }
-// Continuous Parallel currently uses different horizontal and vertical
-// projection factors. This encodes the opposite disparity direction but
-// distorts proportions. The board-footprint check alone cannot validate
-// the shape of a projected solid.
+// Both viewing methods use a rectified perspective camera. Parallel
+// changes the displacement between successive views, never the local
+// magnification of a mesh. Joined surroundings may contain additional
+// cells between those views instead of stretching a 100-unit cell.
+const frames=new Map();
 function camera(s,{width:w,height:h,view='stereo',swing=0,azimuth=32,altitude=28,zoom=1,focus=-1,panX=0,panY=0},bounds=[]){
  let orbit=view==='orbit', solo=orbit&&focus>=0&&!!bounds[focus];
  const parallel=!orbit&&!s.cross;
  let x0=0,y0=0,z0=0,scale,hor,kt,focusY,span=s.span;
  let pitch=rad*(orbit?altitude:s.elev),slant=Math.sin(pitch),up=Math.cos(pitch),yaw=rad*(orbit?azimuth:0),cs=Math.cos(yaw),sn=Math.sin(yaw);
  let range=s.range/(200-s.range),Fx=w/1800,center=w*.5;
- let rake=orbit||parallel?slant/Math.max(.02,up):(s.key==='chess'?.29:.115);
- const unit=s.pitch*Fx/100;
- let baseline=0,originStep=0;
+ let rake=orbit?slant/Math.max(.02,up):(s.key==='chess'?.29:.115);
  if(orbit){
   let b=solo?bounds[focus]:union(bounds);
   x0=(b.lo[0]+b.hi[0])*.5;y0=(b.lo[1]+b.hi[1])*.5;z0=(b.lo[2]+b.hi[2])*.5;
@@ -30,36 +29,36 @@ function camera(s,{width:w,height:h,view='stereo',swing=0,azimuth=32,altitude=28
   const footprint=Math.hypot(dx+(solo?0:200),dz);
   scale=zoom*Math.min(w*.94/Math.max(1,footprint),h*.92/Math.max(dy+.33*footprint,footprint*.63,1));
   hor=scale;kt=0;focusY=h*.5+panY*h;center+=panX*w;
- }else if(!parallel){
-  kt=-2*range/span;
-  scale=s.scale*.01*Fx;
-  hor=s.pitch*(1-range)*Fx/100;focusY=s.base*Fx
  }else{
-  const preset=S.scenes.find(p=>p.key===s.key)||s;
-  const L=(s.perspective??40)/100,ratio=L/(2-L),half=preset.span*.5;
-  kt=-ratio/half;
-  // Normalize horizontal scale on the near plane. Preserve the distance
-  // between the two ground-plane reference lines as the lens changes.
-  hor=unit*(1-ratio);scale=s.scale*.01*Fx*(1-ratio*ratio);
-  const z=preset.frameZ||half;
-  focusY=s.base*Fx+slant*(s.scale*.01*Fx*half-scale*z/(1+kt*z));
-  // Baseline is in world units. With the scene's default span, 45%
-  // means neighbouring eyes are 45 units apart in a 100-unit cell.
-  baseline=s.range*preset.span/span;
-  originStep=100*unit+baseline*hor/(1-kt*half);
+  kt=-2*range/span;scale=s.scale*.01*Fx;
+  hor=s.pitch*(1-range)*Fx/100;focusY=s.base*Fx;
+  if(parallel){
+   const index=S.scenes.findIndex(p=>p.key===s.key),preset=S.scenes[index];
+   if(index>=0&&preset.objects.length){
+    if(!frames.has(index))frames.set(index,S.construct(S.fresh(index).objects,1).bounds);
+    let lower=Infinity,upper=-Infinity;
+    const referenceScale=preset.scale*.01*Fx;
+    for(const b of frames.get(index))if(b)for(const y of [b.lo[1],b.hi[1]])for(const z of [b.lo[2],b.hi[2]]){
+     const v=referenceScale*(z*slant-y*up)/Math.max(.5,1+kt*(z+rake*y));
+     lower=Math.min(lower,v);upper=Math.max(upper,v)
+    }
+    const fit=Math.min(1,h*.92/(upper-lower));
+    hor*=fit;scale*=fit;
+    focusY=(h-(lower+upper)*fit)*.5+(s.base-preset.base)*Fx
+   }
+  }
  }
- const p0=(originStep-baseline*hor)/100,p1=originStep*kt/100;
- // Each repeat spans 100 world units. At camera depth q the distance
- // between corresponding pixels is originStep - baseline * hor / d.
- // Use that same local metric *within* a repeat: a 50-unit square always
- // fills half of it, and a 46-unit foot always fills 46/50 of that square.
- function grid(q){
-  if(!parallel)return hor;
-  const d=Math.max(.5,1+kt*q);
-  return Math.max(d===.5?(originStep*d-baseline*hor)/100:p0+p1*q,.32*unit*d)
- }
+ // Reflect repeat displacement about the nominal film separation.
+ // Calibrate the labelled repeat width on the near ground reference
+ // plane. Framing changes both optical axes by the same factor.
+ const origin=s.pitch*Fx+100*hor/(1-range);
+ // Connected landscape and architecture extend to fill each view.
+ // Loose models retain their complete solid geometry.
+ const joined=new Set(['ground','board','palace','wing','court','stairs','trees','river','city']);
+ const environment=s.objects.map(o=>joined.has(o.kind));
+ function grid(q){return hor}
  const denom=q=>Math.max(.5,1+q*kt);
- function spacing(q){return grid(q)*100/denom(q)}
+ function spacing(q){return parallel?origin-100*hor/denom(q):100*hor/denom(q)}
  // Both eyes have the same orientation. The off-axis frusta converge at
  // q = 0. Use the actual inverse distance even at the near clip limit.
  function shift(q){
@@ -68,17 +67,17 @@ function camera(s,{width:w,height:h,view='stereo',swing=0,azimuth=32,altitude=28
  function project(X,Y,Z,cycle=0){
   let x=X-x0,y=Y-y0,z=Z-z0,u=x*cs-z*sn,d=z*cs+x*sn,q=d+rake*y;
   let inv=1/denom(q);
-  return [center+grid(q)*(u+cycle*100)*inv+shift(q),focusY+scale*(d*slant-y*up)*inv,q,inv]
+  return [center+hor*u*inv+cycle*spacing(q)+shift(q),focusY+scale*(d*slant-y*up)*inv,q,inv]
  }
- function ground(u,v,y){
+ function ground(u,v,y,cycle=0){
   v-=focusY;
   let z=(v*(1+kt*rake*y)+scale*up*y)/Math.max(.02,scale*slant-v*kt);
   if(1+kt*(z+rake*y)<.5)z=(.5*v/scale+up*y)/slant;
   const Z=clamp(Math.round(z),-420,420),q=Z+rake*y;
-  return [(u-center-shift(q))*100/spacing(q),Z]
+  return [(u-center-shift(q)-cycle*spacing(q))*denom(q)/hor,Z]
  }
  return {w,h,orbit,solo,x0,y0,z0,scale,hor,kt,focusY,center,slant,up,cs,sn,rake,swing:swing*.36*Fx,project,
-         parallel,shift,baseline,grid,spacing,ground,p0,p1}
+         parallel,shift,grid,spacing,ground,environment,origin}
 }
 
 function salt(x,z){
@@ -166,8 +165,12 @@ function triangle(B,x0,y0,z0,k0,x1,y1,z1,k1,x2,y2,z2,k2,face,shadow){
     }
     let z=z0+fu*dz1+fv*dz2;
     if(z<=B.depth[i])continue;
+    if(B.viewClip){
+     const {center,n,spacing}=B.viewClip,step=spacing(z);
+     if(Math.abs(x+px-center-n*step)>step*.5)continue
+    }
     B.depth[i]=z;
-    if(!shadow){B.u[i]=fu;B.v[i]=fv;B.id[i]=face}
+    if(!shadow){B.u[i]=fu;B.v[i]=fv;B.id[i]=face;if(B.instance)B.instance[i]=B.currentInstance}
    }
   }
  }
@@ -180,9 +183,9 @@ function sunlight(s){
 function makeShadow(mesh,s,cam,light,quality){
  let t=mesh.data,idx=cam.solo?cam.object:-1;
  let {lo,hi}=idx>=0?mesh.bounds[idx]:union(mesh.bounds);
- let repeat=!cam.orbit,dx=light.sx,dz=light.sz;
- let x0=repeat?-50:lo[0]-Math.max(0,hi[1]*dx,lo[1]*dx)-(idx<0?102:2);
- let x1=repeat?50:hi[0]-Math.min(0,hi[1]*dx,lo[1]*dx)+(idx<0?102:2);
+ let repeat=!cam.orbit&&!cam.parallel,dx=light.sx,dz=light.sz;
+ let x0=repeat?-50:lo[0]-Math.max(0,hi[1]*dx,lo[1]*dx)-(cam.parallel?450:idx<0?102:2);
+ let x1=repeat?50:hi[0]-Math.min(0,hi[1]*dx,lo[1]*dx)+(cam.parallel?450:idx<0?102:2);
  let z0=lo[2]-Math.max(0,hi[1]*dz,lo[1]*dz)-2,z1=hi[2]-Math.min(0,hi[1]*dz,lo[1]*dz)+2;
  let sc=Math.min(quality*5,Math.sqrt(6800000/((x1-x0)*(z1-z0))));
  let w=Math.ceil((x1-x0)*sc);sc=w/(x1-x0);let h=Math.ceil((z1-z0)*sc);
@@ -193,8 +196,9 @@ function makeShadow(mesh,s,cam,light,quality){
    A=(t[i]-Y*dx-x0)*sc,D=(t[i+2]-Y*dz-z0)*sc,
    E=(t[i+6]-y*dx-x0)*sc,F=(t[i+8]-y*dz-z0)*sc,
    G=(t[i+12]-v*dx-x0)*sc,H=(t[i+14]-v*dz-z0)*sc;
-  let start=repeat?Math.ceil(-Math.max(A,E,G)/w):idx<0?-1:0;
-  let end=repeat?Math.floor(1-Math.min(A,E,G)/w):idx<0?1:0;
+  let env=cam.parallel&&cam.environment[t[i+20]-1];
+  let start=repeat?Math.ceil(-Math.max(A,E,G)/w):cam.parallel?(env?-4:0):idx<0?-1:0;
+  let end=repeat?Math.floor(1-Math.min(A,E,G)/w):cam.parallel?(env?4:0):idx<0?1:0;
   for(let n=start;n<=end;n++){
    let k=n*sc*100;
    triangle(B,A+k,D,Y,1,E+k,F,y,1,G+k,H,v,1,i,true)
@@ -220,12 +224,36 @@ function projectMesh(mesh,cam,buf,yOffset=0,xOffset=0){
     let dx=n*hor*100*cs,dy=n*scale*slant*100*sn,dz=n*100*sn;
     triangle(buf,a+dx,b+dy,d+dz,1,A+dx,B+dy,D+dz,1,X+dx,Y+dy,Z+dz,1,i+n+1,false)
    }
-  }else{
+  }else if(!cam.parallel){
    if(Math.max(b,B,Y)<0||Math.min(b,B,Y)>=buf.h)continue;
-   let dx=k*cam.grid(d)*100,DX=K*cam.grid(D)*100,tx=T*cam.grid(Z)*100;
+   let dx=k*hor*100,DX=K*hor*100,tx=T*hor*100;
    const lo=buf.left,hi=buf.right;
    let start=Math.ceil(Math.min((lo-a)/dx,(lo-A)/DX,(lo-X)/tx)),end=Math.floor(Math.max((hi-a)/dx,(hi-A)/DX,(hi-X)/tx));
    for(let n=start;n<=end;n++)triangle(buf,a+n*dx,b,d,k,A+n*DX,B,D,K,X+n*tx,Y,Z,T,i,false)
+  }else{
+   if(Math.max(b,B,Y)<0||Math.min(b,B,Y)>=buf.h)continue;
+   // Keep the eye and environment copy for perspective-correct shading.
+   buf.instance??=new Int16Array(buf.id.length);
+   const dd=cam.spacing(d),DD=cam.spacing(D),zz=cam.spacing(Z),env=cam.environment[t[i+20]-1],L=buf.left,R=buf.right;
+   const n0=env?Math.floor(Math.min((L-center)/dd,(L-center)/DD,(L-center)/zz)-.5):Math.ceil(Math.min((L-a)/dd,(L-A)/DD,(L-X)/zz));
+   const n1=env?Math.ceil(Math.max((R-center)/dd,(R-center)/DD,(R-center)/zz)+.5):Math.floor(Math.max((R-a)/dd,(R-A)/DD,(R-X)/zz));
+   for(let n=n0;n<=n1;n++){
+    if(env){
+     buf.left=Math.max(L,Math.floor(center+Math.min((n-.5)*dd,(n-.5)*DD,(n-.5)*zz))-1);
+     buf.right=Math.min(R,Math.ceil(center+Math.max((n+.5)*dd,(n+.5)*DD,(n+.5)*zz))+1);
+     if(buf.left>=buf.right){buf.left=L;buf.right=R;continue}
+    }
+    // A depth-dependent boundary preserves complete solids and fills
+    // continuous surfaces without rectangular cuts through the image.
+    buf.viewClip=env?{center,n,spacing:cam.spacing}:null;
+    for(let m=env?-4:0;m<=(env?4:0);m++){
+     buf.currentInstance=(n+32)*64+m+32;
+     triangle(buf,a+n*dd+m*100*hor*k,b,d,k,A+n*DD+m*100*hor*K,B,D,K,X+n*zz+m*100*hor*T,Y,Z,T,i,false)
+    }
+    buf.left=L;buf.right=R
+   }
+   buf.left=L;buf.right=R;buf.viewClip=null
+
   }
  }
 }
@@ -286,14 +314,9 @@ function shade(buf,scene,cam,mesh,light,sh,opts,output,hit,x0,y0,first,last,regi
    let nx=t[i+3]*c+t[i+9]*a+t[i+15]*b,ny=t[i+4]*c+t[i+10]*a+t[i+16]*b,nz=t[i+5]*c+t[i+11]*a+t[i+17]*b;
    let vx=((X-center)*kt-cam.swing)/hor;
    if(cam.parallel){
-    const g=cam.grid(q),U=X-center;
-    const d=Math.max(.5,1+kt*q),slope=g===cam.p0+cam.p1*q?cam.p1:g*kt/d;
-    // Recover the ray's horizontal coordinate. The grid is non-linear
-    // across a triangle, so interpolating X alone would let the shadow
-    // and marble texture drift relative to the piece on a large tile.
-    const rayX=(U*d-q*cam.swing)/g;
-    x=rayX-100*Math.round((rayX-x)/100);
-    vx=(U*kt-cam.swing-rayX*slope)/g
+    const instance=buf.instance[index],eye=Math.floor(instance/64)-32,repeat=instance%64-32;
+    x+=100*repeat;
+    vx=((X-center-eye*cam.origin)*kt-cam.swing)/hor
    }
    let ex=vx*cs+vz*sn,ey=vy,ez=vz*cs-vx*sn;
    let f=1/Math.sqrt(ex*ex+ey*ey+ez*ez);ex*=f;ey*=f;ez*=f;
@@ -370,7 +393,7 @@ function shade(buf,scene,cam,mesh,light,sh,opts,output,hit,x0,y0,first,last,regi
    // Full coverage by one triangle only needs one shading evaluation.
    // Silhouettes, small features and interior edges retain all samples.
    let same=true;
-   for(let j=1;j<samples;j++)if(id[index+j*plane]!==face){same=false;break}
+   for(let j=1;j<samples;j++)if(id[index+j*plane]!==face||buf.instance&&buf.instance[index+j*plane]!==buf.instance[index]){same=false;break}
    if(same){
     if(face>=0)output[out]=surface(index,samples===1?index:index+plane,col,row,X+.5,Y+.5);
     continue

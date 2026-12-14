@@ -81,7 +81,7 @@ class Channel{
  constructor(){
   this.worker=null;this.task=null;this.waiting=null;this.rev=-1;
   try{
-   this.worker=new Worker('render-worker.js?v=7');
+   this.worker=new Worker('render-worker.js?v=8');
    this.worker.onmessage=e=>this.complete(e.data);
    this.worker.onerror=e=>{
     e.preventDefault();this.worker?.terminate();this.worker=null;
@@ -277,9 +277,6 @@ function bindSliders(sel,obj,preview,finish){
   input.onchange=()=>finish?.(input.dataset.key)
  })
 }
-function lensControl(s){
- return s.cross?'':slider('perspective','Perspective',10,50,s.perspective,'%')
-}
 function controls(){
  $('projectName').textContent=scene.title;
  $('viewing').value=scene.cross?'cross':'parallel';
@@ -288,10 +285,7 @@ function controls(){
   commit();controls();arrange();update()
  };
  $('pitch').innerHTML=slider('pitch','Repeat width',165,455,scene.pitch,' px');
- $('range').innerHTML=slider('range',scene.cross?'Depth range':'Stereo depth',0,45,scene.range,'%');
- $('controls').classList.toggle('hasLens',!scene.cross);
- $('perspective').hidden=scene.cross;
- $('perspective').innerHTML=lensControl(scene);
+ $('range').innerHTML=slider('range','Depth range',0,45,scene.range,'%');
  bindSliders('#controls',scene,()=>update(true),()=>{commit();update()})
 }
 function thumbnail(kind){
@@ -360,7 +354,7 @@ function activate(s){
 function chooseScene(i){
  activate(fresh(i));modal.close();commit();
  if(i===3)$('starter').hidden=true;
- if(i<3){$('starter').src='previews/'+scene.key+'.webp?v=7';$('starter').alt=scene.title;$('starter').hidden=false}
+ if(i<3){$('starter').src='previews/'+scene.key+'.webp?v=8';$('starter').alt=scene.title;$('starter').hidden=false}
  refresh(i<3);
  if(innerWidth<=860)window.scrollTo({top:0,behavior:'smooth'})
 }
@@ -432,7 +426,7 @@ area.onpointerdown=e=>{
    select(l.id);
    let cam=Optics.camera(scene,{width:W,height:H});
    let P=cam.project(l.x,l.y,l.z),gap=cam.spacing(P[2]),cycle=Math.round((W*u-P[0])/gap);
-   Object.assign(drag,{l,cam,U:P[0]+gap*cycle,V:P[1]})
+   Object.assign(drag,{l,cam,cycle,U:P[0]+gap*cycle,V:P[1]})
   }
  }
  area.classList.add('moving')
@@ -442,7 +436,7 @@ area.onpointermove=e=>{
  touches.set(e.pointerId,e);
  if(touches.size>=2){if(pinch)zoomTo(span()/pinch);return}
  if(!drag)return;
- let {a,b,px,py,l,cam,w,h,orbit:o}=drag,dx=e.clientX-a,dy=e.clientY-b;
+ let {a,b,px,py,l,cam,cycle,w,h,orbit:o}=drag,dx=e.clientX-a,dy=e.clientY-b;
  if(Math.abs(dx)+Math.abs(dy)<3&&!drag.moved)return;drag.moved=true;
  if(o){
   if(drag.pan){orbit.panX=o.panX+dx/w;orbit.panY=o.panY+dy/h}
@@ -450,7 +444,7 @@ area.onpointermove=e=>{
   update(true)
  }else if(!l){panX=px+dx;panY=py+dy;arrange()}
  else{
-  const [x,z]=cam.ground(drag.U+dx*W/w,drag.V+dy*H/h,l.y);
+  const [x,z]=cam.ground(drag.U+dx*W/w,drag.V+dy*H/h,l.y,cycle);
   l.z=z;l.x=wrap(x);
   all('#params input').forEach(el=>slideUI(el,l[el.dataset.key]));
   document.querySelector('#list .selected small').textContent=l.z;update(true)
@@ -487,7 +481,7 @@ $('scenes').onclick=()=>{
  show('3D scenes','<p class="hint">Choose a new scene. Undo returns to your current one.</p><div id="choices"></div>'+classic);
  scenes.forEach((p,i)=>{
   let b=document.createElement('button');b.className='card';
-  b.innerHTML='<img class="thumb" alt="" src="previews/'+p.key+'-sm.webp?v=7"><div><strong>'+p.title+'</strong><span class="muted">'+p.description+'</span></div>';
+  b.innerHTML='<img class="thumb" alt="" src="previews/'+p.key+'-sm.webp?v=8"><div><strong>'+p.title+'</strong><span class="muted">'+p.description+'</span></div>';
   b.onclick=()=>chooseScene(i);$('choices').append(b)
  })
 };
@@ -534,7 +528,6 @@ function editForm(object=null){
  (one?'<div class="paintSelect"><label class="field">Base color<input type="color" id="baseColor" value="'+l.color+'"></label><label class="field">Material<div class="select"><select id="finish"><option value="auto">Original</option><option value="polished">Polished</option><option value="matte">Matte</option><option value="marble">Marble</option><option value="metal">Metal</option><option value="gold">Gilded</option></select></div></label></div>':'')+
  '<div class="picker">'+(one?slider('sx','Width',10,320,l.sx,'%')+slider('sy','Height',10,320,l.sy,'%')+slider('sz','Thickness',10,900,l.sz,'%')+slider('yaw','Turn',-180,180,l.yaw,'°')+slider('tilt','Tilt',-180,180,l.tilt,'°')+slider('roll','Roll',-180,180,l.roll,'°'):
  slider('elev','View angle',6,68,copy.elev,'°')+slider('base','Horizon',180,1100,copy.base)+slider('scale','Vertical scale',100,500,copy.scale,'%')+slider('light','Sun angle',-85,85,copy.light,'°')+slider('haze','Haze',0,85,copy.haze,'%')+slider('span','Depth span',330,1200,copy.span)+
- lensControl(copy)+
  '<label class="field">Sky<input type="color" id="sky0" value="'+copy.sky[0]+'"></label><label class="field">Horizon color<input type="color" id="sky1" value="'+copy.sky[1]+'"></label>')+'</div>'+
  '<div class="actions"><button id="revert" class="outline">Reset</button><div class="spacer"></div><button id="cancel">Cancel</button><button id="apply" class="primary">Apply</button></div>');
  let canvas=$('modelLook'),az=28,alt=23,point,timer,rev=0;
@@ -567,7 +560,7 @@ function editForm(object=null){
   if(one)Object.assign(l,{sx:100,sy:100,sz:100,tilt:0,roll:0,yaw:0,finish:'auto',color:catalog[l.kind]?.[1]||'#dc9e71'});
   else{
    const defaults=fresh(scenes.findIndex(s=>s.key===copy.key));
-   for(let k of ['base','scale','span','light','haze','sky','elev','perspective'])copy[k]=defaults[k]
+   for(let k of ['base','scale','span','light','haze','sky','elev'])copy[k]=defaults[k]
   }
   init()
  };
@@ -592,8 +585,7 @@ function validate(s){
  if(s.format!=='solid-array-1'||!scenes.some(a=>a.key===s.key)||typeof s.title!=='string'||typeof s.cross!=='boolean'||!Array.isArray(s.sky)||s.sky.length!==2||!s.sky.every(color)||!Array.isArray(s.objects))throw Error();
  // Retain older scenes after removing the separate pair view.
  delete s.pair;
- if(s.perspective===undefined)s.perspective=40;
- if(!valid(s.perspective,10,50))throw Error();
+ delete s.perspective;
  for(let [k,min,max] of [['pitch',165,455],['range',0,45],['base',180,1100],['scale',100,500],['elev',6,68],['span',330,1200],['haze',0,85],['light',-85,85]])if(!valid(s[k],min,max))throw Error();
  let ids=new Set();
  for(let l of s.objects){
@@ -659,7 +651,7 @@ $('guide').onclick=()=>{
  const gap=z=>Math.round(Optics.period(scene,z));
  show('Viewing and building in 3D','<h3>Find the third dot</h3><p>Choose Stereo and Parallel. Look through the picture until the two dots appear as three. Let the middle dot come into focus. Reduce zoom if the dots are too far apart.</p>'+
  '<h3>Viewing method</h3><p>Choose Parallel to look through the image or Cross-eyed to focus in front of it. The two methods need opposite changes in the distance between matching details as depth changes.</p>'+
- '<p>Below the picture, use Repeat width to adjust how far apart matching details appear. In Parallel, Stereo depth changes their separation across the scene. Perspective changes the vertical foreshortening. The current Parallel renderer also changes horizontal scale with depth, which can distort model proportions. Cross-eyed has a single Depth range slider.</p>'+
+ '<p>Below the picture, Repeat width adjusts the separation between views. Depth range changes the perspective and stereo depth. Both viewing methods preserve the proportions of each solid. Parallel fills the space between views with additional ground and building sections. At strong depth, transitions in the ground pattern can be visible.</p>'+
  '<h3>Look around a model</h3><p>Tap a tower or a chess piece. Select Orbit 3D and drag to turn it. Object shows the selected mesh. Scene shows three neighbouring sections together. Choose Stereo to return.</p>'+
  '<h3>How the solid array works</h3><p>The world repeats every 100 units along X. Each mesh point projects differently from neighbouring viewpoints. A surface hidden by a column in one view can appear through an arch in the next.</p>'+
  '<p>In your 1800 px export, matching points on the ground are '+gap(-140)+' px apart at the back (Z = −140) and '+gap(140)+' px apart at the front (Z = 140).</p>'+
@@ -686,7 +678,7 @@ async function start(){
  }
  else try{let data=await readStored();if(data){activate(validate(data));restored=true}}catch{}
  if(restored||custom||scene.key==='empty')$('starter').hidden=true;
- else{$('starter').src='previews/'+scene.key+'.webp?v=7';$('starter').alt=scene.title}
+ else{$('starter').src='previews/'+scene.key+'.webp?v=8';$('starter').alt=scene.title}
  latest=snapshot(scene);refresh(!$('starter').hidden)
 }
 start();

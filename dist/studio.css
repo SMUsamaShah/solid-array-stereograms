@@ -105,15 +105,9 @@ button.active,button:hover.active{background:#243d36;color:var(--accent);border-
 }
 
 
-/* Keep the two optical controls together beside the viewing method. */
-#controls.hasLens{grid-template-columns:minmax(132px,.78fr) repeat(3,minmax(0,1fr)) auto;gap:clamp(12px,1.45vw,28px)}
-@media(min-width:721px) and (max-width:1130px){
- #controls.hasLens .slider .between{display:grid;gap:1px}
- #controls.hasLens .slider output{margin:0;padding:0;text-align:left;color:var(--accent);background:none}
- #controls.hasLens .slider input{margin-top:3px}
-}
+/* Keep camera settings visible on small screens. */
 @media(max-width:720px){
- #controls,#controls.hasLens{grid-template-columns:repeat(6,minmax(0,1fr));gap:10px 14px;padding:12px 14px}
+ #controls{grid-template-columns:repeat(6,minmax(0,1fr));gap:10px 14px;padding:12px 14px}
  #controls .method{grid-column:1/5;display:flex;align-items:center;gap:12px}
  #controls .method>label{margin:0;font-size:.875rem}
  #controls .method .select{flex:1;max-width:175px}
@@ -124,18 +118,15 @@ button.active,button:hover.active{background:#243d36;color:var(--accent);border-
  #controls .slider output{background:none;color:var(--accent);font-size:.8125rem;min-width:0;padding:0;margin:0;text-align:left}
  #controls .slider input{margin:4px 0 0;height:24px}
  #controls .slider{margin:0}
- #pitch,#range,#perspective{grid-column:span 3}
- #controls.hasLens :is(#pitch,#range,#perspective){grid-column:span 2}
+ #pitch,#range{grid-column:span 3}
 }
 @media(max-width:510px){
- #controls,#controls.hasLens{padding:10px 12px 8px;gap:10px 12px}
+ #controls{padding:10px 12px 8px;gap:10px 12px}
  #controls #camera span span{display:none}
- #controls.hasLens .slider .between{display:grid;gap:0;grid-template-rows:auto auto}
- #controls.hasLens .slider input{margin:0}
  #controls .method{gap:8px}
 }
 @media(max-width:385px){
- #controls,#controls.hasLens{padding-inline:9px;column-gap:9px}
+ #controls{padding-inline:9px;column-gap:9px}
  #controls .method>label,#controls .method select,#controls #camera,#controls .slider .between{font-size:.8125rem}
  #controls #camera{gap:5px;padding:0 7px}
 }
