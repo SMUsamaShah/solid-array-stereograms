@@ -46,7 +46,6 @@ function checkCrop(scene,mesh,opts,frame,crop){
 }
 {
  const s=S.fresh(1),mesh=S.construct(s.objects);
- s.cross=true;
  for(const view of ['stereo','depth','orbit']){
   const opts={width:900,view,hit:true,focus:3,samples:8};
   const frame=O.render(s,{...opts,mesh});
@@ -56,7 +55,6 @@ function checkCrop(scene,mesh,opts,frame,crop){
  }
  const crop={left:3560,top:3490,width:500,height:423};
  const opts={mesh,width:7200,crop};
- s.cross=false;
  const base=O.render(s,{...opts,samples:1}),fine=O.render(s,{...opts,samples:8});
  assert.equal(fine.samples,8);
  let mixed=0;

@@ -31,7 +31,7 @@ function slideUI(el,v=+el.value){
  el.value=v;el.style.setProperty('--p',(v-el.min)/(el.max-el.min)*100+'%');
  el.parentNode.querySelector('output').textContent=v+el.dataset.unit
 }
-const placeLabel=()=>{$('status').textContent=mode==='stereo'?(zoom>1?'Drag to pan · Fit to edit':(scene.cross?'Cross your eyes gently':'Look through the image')+($('dots').checked?' until the dots merge.':' to see depth.')):mode==='depth'?'White is near · Black is far':'Motion preview · Return to Stereo to free-view'};
+const placeLabel=()=>{$('status').textContent=mode==='stereo'?(zoom>1?'Drag to pan · Fit to edit':'Cross your eyes gently'+($('dots').checked?' until the dots merge.':' to see depth.')):mode==='depth'?'White is near · Black is far':'Motion preview · Return to Stereo to free-view'};
 function arrange(){
  let pad=focus?0:innerWidth<=620?10:innerWidth<=860?16:parseFloat(getComputedStyle(document.querySelector('.toolbar')).paddingLeft);
  let w=Math.min(area.clientWidth-2*pad,area.clientHeight*W/H)*zoom;
@@ -107,7 +107,7 @@ function select(id){
 }
 function controls(){
  $('projectName').textContent=scene.title;
- $('viewing').value=scene.cross?'cross':'parallel';$('viewing').onchange=()=>{scene.cross=$('viewing').value==='cross';commit();placeLabel();update()};
+ $('viewing').value='cross';
  $('pitch').innerHTML=slider('pitch','Repeat width',150,480,scene.pitch,' px');
  $('range').innerHTML=slider('range','Depth range',0,42,scene.range,'%');
  bindSliders('#controls',scene);
@@ -139,7 +139,7 @@ function restoreUI(){controls();list();inspector();arrange();update();buttons()}
 function addLayer(l){scene.layers.push(l);select(l.id);commit();update()}
 
 window.addEventListener('pagehide',()=>{try{if(latest&&savetimer)localStorage.setItem('parallax3',latest)}catch{}});
-const serialize=()=>JSON.stringify({title:scene.title,sky:scene.sky,pitch:scene.pitch,range:scene.range,cross:scene.cross,layers:scene.layers});
+const serialize=()=>JSON.stringify({title:scene.title,sky:scene.sky,pitch:scene.pitch,range:scene.range,layers:scene.layers});
 function buttons(){$('undo').disabled=!past.length;$('redo').disabled=!future.length}
 function persist(){
  clearTimeout(savetimer);savetimer=setTimeout(()=>{savetimer=null;try{localStorage.setItem('parallax3',latest)}catch{say('Could not autosave. Use File to download your project.')}},200)
@@ -311,6 +311,7 @@ $('files').onclick=()=>{
  $('open').onclick=()=>{$('projectInput').value='';$('projectInput').click()}
 };
 function validate(s){
+ s=Object.fromEntries(['title','sky','pitch','range','layers'].map(k=>[k,s[k]]));
  let valid=(x,lo,hi)=>Number.isFinite(x)&&x>=lo&&x<=hi;
  if(typeof s.title!=='string'||!Array.isArray(s.sky)||s.sky.length!==2||!s.sky.every(v=>/^#[0-9a-f]{6}$/i.test(v))||!valid(s.pitch,150,480)||!valid(s.range,0,42)||!Array.isArray(s.layers))throw Error();
  let used=new Set();
@@ -329,7 +330,7 @@ $('projectInput').onchange=async e=>{
  }catch{cancelDialog();say('This file could not be opened as a Parallax project.')}
 };
 $('export').onclick=()=>{
- show('Export image','<label class="field">Image<div class="select"><select id="kind"><option value="stereo">Stereogram</option><option value="depth">Depth map</option></select></div></label><label class="field">PNG resolution<div class="select"><select id="res"><option value="1800">1800 × 1100 px</option><option value="3600" selected>3600 × 2200 px</option><option value="900">900 × 550 px</option></select></div></label><label class="check" id="include"><input type="checkbox" id="marks"><b></b>Include focus dots</label><p class="hint">The full image is exported regardless of zoom. View it at a comfortable size for '+(scene.cross?'cross-eyed':'parallel')+' viewing.</p><div class="actions"><button id="png" class="primary">'+icon('download')+'Download PNG</button></div>');
+ show('Export image','<label class="field">Image<div class="select"><select id="kind"><option value="stereo">Stereogram</option><option value="depth">Depth map</option></select></div></label><label class="field">PNG resolution<div class="select"><select id="res"><option value="1800">1800 × 1100 px</option><option value="3600" selected>3600 × 2200 px</option><option value="900">900 × 550 px</option></select></div></label><label class="check" id="include"><input type="checkbox" id="marks"><b></b>Include focus dots</label><p class="hint">The full image is exported regardless of zoom. View it at a comfortable size for cross-eyed viewing.</p><div class="actions"><button id="png" class="primary">'+icon('download')+'Download PNG</button></div>');
  $('marks').checked=$('dots').checked;$('kind').onchange=()=>{$('include').hidden=$('kind').value==='depth'};
  $('png').onclick=async()=>{
   let width=+$('res').value,kind=$('kind').value,marks=$('marks').checked,a=makeCanvas(width,width*H/W);
@@ -343,9 +344,9 @@ $('export').onclick=()=>{
  }
 };
 $('guide').onclick=()=>{
- show('How to see and build depth','<h3>Find the third dot</h3><p>Start in Stereo with Parallel selected. Look through the screen as if at something distant. Let the two dots become three, with a single sharp one in the middle. Hold your gaze and explore the scene. If they stay too far apart, reduce zoom or repeat width. On a phone, try full screen in landscape.</p>'+
+ show('How to see and build depth','<h3>Find the third dot</h3><p>Start in Stereo. Focus gently in front of the screen. Let the two dots become three, with a single sharp one in the middle. Hold your gaze and explore the scene. If they stay too far apart, reduce zoom or repeat width. On a phone, try full screen in landscape.</p>'+
  '<h3>Build a continuous scene</h3><p>Tap a layer or drag its artwork. Depth runs from 0% at the back to 100% at the front. The list sorts itself as you change depth. In Palace Gardens, try hiding the palace to see behind it. Switch it back on and move it forward.</p>'+
- '<p>Each layer is a repeating strip. In this scene, a '+scene.pitch+' px repeat on the '+(scene.cross?'nearest':'farthest')+' plane becomes '+Math.round(scene.pitch*(1-scene.range/100))+' px on the '+(scene.cross?'farthest':'nearest')+' plane. The spacing tells your eyes how far away the object is. A strip whose left and right ends match becomes one continuous building.</p>'+
+ '<p>Each layer is a repeating strip. In this scene, a '+scene.pitch+' px repeat on the nearest plane becomes '+Math.round(scene.pitch*(1-scene.range/100))+' px on the farthest plane. The spacing tells your eyes how far away the object is. A strip whose left and right ends match becomes one continuous building.</p>'+
  '<h3>Add your own details</h3><p>Import a transparent PNG for a free-standing object. For a wall, use a tile at full width and blend the edges. In Relief & color you can give a layer a slope or rounded profile, or supply a grayscale depth map aligned to the same image. White adds the most depth. Keep relief small at first.</p>'+
  '<h3>Paint the details</h3><p>Choose Paint depth. Brush over a window, a tree or a roof to lift or recess it in every copy. Cut out a section to show the layers behind it. Strokes wrap around the left and right edges.</p><h3>Check your work</h3><p>Depth shows nearby surfaces in white. Wiggle previews the separation with motion. Reduce depth range if the scene is hard to fuse. Use Fit to drag layers and zoom in to pan. In full screen, tap to reveal controls.</p>'+
  '<p class="hint">F toggles full screen. Ctrl or ⌘ with Z undoes, Shift Z redoes, and S saves a project.</p>')

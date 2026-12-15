@@ -1,6 +1,6 @@
 'use strict';
 const Optics=(S=>{
-const {clamp,stride,inset}=S,rad=Math.PI/180;
+const {clamp,stride}=S,rad=Math.PI/180;
 const lerp=(a,b,t)=>a+(b-a)*t;
 const ease=(a,b,t)=>{t=clamp((t-a)/(b-a),0,1);return t*t*(3-2*t)};
 const rgb=hex=>[parseInt(hex.slice(1,3),16),parseInt(hex.slice(3,5),16),parseInt(hex.slice(5,7),16)];
@@ -10,14 +10,8 @@ function union(bounds){
  if(!Number.isFinite(lo[0]))return {lo:[-50,0,-50],hi:[50,100,50]};
  return {lo,hi}
 }
-// Both viewing methods use a rectified perspective camera. Parallel
-// changes the displacement between successive views, never the local
-// magnification of a mesh. Joined surroundings may contain additional
-// cells between those views instead of stretching a 100-unit cell.
-const frames=new Map();
 function camera(s,{width:w,height:h,view='stereo',swing=0,azimuth=32,altitude=28,zoom=1,focus=-1,panX=0,panY=0},bounds=[]){
  let orbit=view==='orbit', solo=orbit&&focus>=0&&!!bounds[focus];
- const parallel=!orbit&&!s.cross;
  let x0=0,y0=0,z0=0,scale,hor,kt,focusY,span=s.span;
  let pitch=rad*(orbit?altitude:s.elev),slant=Math.sin(pitch),up=Math.cos(pitch),yaw=rad*(orbit?azimuth:0),cs=Math.cos(yaw),sn=Math.sin(yaw);
  let range=s.range/(200-s.range),Fx=w/1800,center=w*.5;
@@ -32,33 +26,9 @@ function camera(s,{width:w,height:h,view='stereo',swing=0,azimuth=32,altitude=28
  }else{
   kt=-2*range/span;scale=s.scale*.01*Fx;
   hor=s.pitch*(1-range)*Fx/100;focusY=s.base*Fx;
-  if(parallel){
-   const index=S.scenes.findIndex(p=>p.key===s.key),preset=S.scenes[index];
-   if(index>=0&&preset.objects.length){
-    if(!frames.has(index))frames.set(index,S.construct(S.fresh(index).objects,1).bounds);
-    let lower=Infinity,upper=-Infinity;
-    const referenceScale=preset.scale*.01*Fx;
-    for(const b of frames.get(index))if(b)for(const y of [b.lo[1],b.hi[1]])for(const z of [b.lo[2],b.hi[2]]){
-     const v=referenceScale*(z*slant-y*up)/Math.max(.5,1+kt*(z+rake*y));
-     lower=Math.min(lower,v);upper=Math.max(upper,v)
-    }
-    const fit=Math.min(1,h*.92/(upper-lower));
-    hor*=fit;scale*=fit;
-    focusY=(h-(lower+upper)*fit)*.5+(s.base-preset.base)*Fx
-   }
-  }
  }
- // Reflect repeat displacement about the nominal film separation.
- // Calibrate the labelled repeat width on the near ground reference
- // plane. Framing changes both optical axes by the same factor.
- const origin=s.pitch*Fx+100*hor/(1-range);
- // Connected landscape and architecture extend to fill each view.
- // Loose models retain their complete solid geometry.
- const joined=new Set(['ground','board','palace','wing','court','stairs','trees','river','city']);
- const environment=s.objects.map(o=>joined.has(o.kind));
- function grid(q){return hor}
  const denom=q=>Math.max(.5,1+q*kt);
- function spacing(q){return parallel?origin-100*hor/denom(q):100*hor/denom(q)}
+ function spacing(q){return 100*hor/denom(q)}
  // Both eyes have the same orientation. The off-axis frusta converge at
  // q = 0. Use the actual inverse distance even at the near clip limit.
  function shift(q){
@@ -77,7 +47,7 @@ function camera(s,{width:w,height:h,view='stereo',swing=0,azimuth=32,altitude=28
   return [(u-center-shift(q)-cycle*spacing(q))*denom(q)/hor,Z]
  }
  return {w,h,orbit,solo,x0,y0,z0,scale,hor,kt,focusY,center,slant,up,cs,sn,rake,swing:swing*.36*Fx,project,
-         parallel,shift,grid,spacing,ground,environment,origin}
+         shift,spacing,ground}
 }
 
 function salt(x,z){
@@ -165,12 +135,8 @@ function triangle(B,x0,y0,z0,k0,x1,y1,z1,k1,x2,y2,z2,k2,face,shadow){
     }
     let z=z0+fu*dz1+fv*dz2;
     if(z<=B.depth[i])continue;
-    if(B.viewClip){
-     const {center,n,spacing}=B.viewClip,step=spacing(z);
-     if(Math.abs(x+px-center-n*step)>step*.5)continue
-    }
     B.depth[i]=z;
-    if(!shadow){B.u[i]=fu;B.v[i]=fv;B.id[i]=face;if(B.instance)B.instance[i]=B.currentInstance}
+    if(!shadow){B.u[i]=fu;B.v[i]=fv;B.id[i]=face}
    }
   }
  }
@@ -183,9 +149,9 @@ function sunlight(s){
 function makeShadow(mesh,s,cam,light,quality){
  let t=mesh.data,idx=cam.solo?cam.object:-1;
  let {lo,hi}=idx>=0?mesh.bounds[idx]:union(mesh.bounds);
- let repeat=!cam.orbit&&!cam.parallel,dx=light.sx,dz=light.sz;
- let x0=repeat?-50:lo[0]-Math.max(0,hi[1]*dx,lo[1]*dx)-(cam.parallel?450:idx<0?102:2);
- let x1=repeat?50:hi[0]-Math.min(0,hi[1]*dx,lo[1]*dx)+(cam.parallel?450:idx<0?102:2);
+ let repeat=!cam.orbit,dx=light.sx,dz=light.sz;
+ let x0=repeat?-50:lo[0]-Math.max(0,hi[1]*dx,lo[1]*dx)-(idx<0?102:2);
+ let x1=repeat?50:hi[0]-Math.min(0,hi[1]*dx,lo[1]*dx)+(idx<0?102:2);
  let z0=lo[2]-Math.max(0,hi[1]*dz,lo[1]*dz)-2,z1=hi[2]-Math.min(0,hi[1]*dz,lo[1]*dz)+2;
  let sc=Math.min(quality*5,Math.sqrt(6800000/((x1-x0)*(z1-z0))));
  let w=Math.ceil((x1-x0)*sc);sc=w/(x1-x0);let h=Math.ceil((z1-z0)*sc);
@@ -196,9 +162,8 @@ function makeShadow(mesh,s,cam,light,quality){
    A=(t[i]-Y*dx-x0)*sc,D=(t[i+2]-Y*dz-z0)*sc,
    E=(t[i+6]-y*dx-x0)*sc,F=(t[i+8]-y*dz-z0)*sc,
    G=(t[i+12]-v*dx-x0)*sc,H=(t[i+14]-v*dz-z0)*sc;
-  let env=cam.parallel&&cam.environment[t[i+20]-1]&&!(t[i+19]&inset);
-  let start=repeat?Math.ceil(-Math.max(A,E,G)/w):cam.parallel?(env?-4:0):idx<0?-1:0;
-  let end=repeat?Math.floor(1-Math.min(A,E,G)/w):cam.parallel?(env?4:0):idx<0?1:0;
+  let start=repeat?Math.ceil(-Math.max(A,E,G)/w):idx<0?-1:0;
+  let end=repeat?Math.floor(1-Math.min(A,E,G)/w):idx<0?1:0;
   for(let n=start;n<=end;n++){
    let k=n*sc*100;
    triangle(B,A+k,D,Y,1,E+k,F,y,1,G+k,H,v,1,i,true)
@@ -216,7 +181,7 @@ function projectMesh(mesh,cam,buf,yOffset=0,xOffset=0){
   for(let u=i,j=0;u<i+18;u+=6){
    let x=t[u]-x0,y=t[u+1]-y0,z=t[u+2]-z0;
    let d=x*sn+z*cs,q=d+rake*y,f=1/Math.max(.5,1+kt*q);
-   xy[j++]=center+((x*cs-z*sn)*cam.grid(q)+q*swing)*f;xy[j++]=fy+scale*(d*slant-y*up)*f;xy[j++]=q;xy[j++]=f;
+   xy[j++]=center+((x*cs-z*sn)*hor+q*swing)*f;xy[j++]=fy+scale*(d*slant-y*up)*f;xy[j++]=q;xy[j++]=f;
   }
   let a=xy[0],b=xy[1],d=xy[2],k=xy[3],A=xy[4],B=xy[5],D=xy[6],K=xy[7],X=xy[8],Y=xy[9],Z=xy[10],T=xy[11];
   if(orbit){
@@ -224,38 +189,12 @@ function projectMesh(mesh,cam,buf,yOffset=0,xOffset=0){
     let dx=n*hor*100*cs,dy=n*scale*slant*100*sn,dz=n*100*sn;
     triangle(buf,a+dx,b+dy,d+dz,1,A+dx,B+dy,D+dz,1,X+dx,Y+dy,Z+dz,1,i+n+1,false)
    }
-  }else if(!cam.parallel){
+  }else{
    if(Math.max(b,B,Y)<0||Math.min(b,B,Y)>=buf.h)continue;
    let dx=k*hor*100,DX=K*hor*100,tx=T*hor*100;
    const lo=buf.left,hi=buf.right;
    let start=Math.ceil(Math.min((lo-a)/dx,(lo-A)/DX,(lo-X)/tx)),end=Math.floor(Math.max((hi-a)/dx,(hi-A)/DX,(hi-X)/tx));
    for(let n=start;n<=end;n++)triangle(buf,a+n*dx,b,d,k,A+n*DX,B,D,K,X+n*tx,Y,Z,T,i,false)
-  }else{
-   if(Math.max(b,B,Y)<0||Math.min(b,B,Y)>=buf.h)continue;
-   // Keep the eye and environment copy for perspective-correct shading.
-   buf.instance??=new Int16Array(buf.id.length);
-   const dd=cam.spacing(d),DD=cam.spacing(D),zz=cam.spacing(Z),env=cam.environment[t[i+20]-1]&&!(t[i+19]&inset),L=buf.left,R=buf.right;
-   const n0=env?Math.floor(Math.min((L-center)/dd,(L-center)/DD,(L-center)/zz)-.5):Math.ceil(Math.min((L-a)/dd,(L-A)/DD,(L-X)/zz));
-   const n1=env?Math.ceil(Math.max((R-center)/dd,(R-center)/DD,(R-center)/zz)+.5):Math.floor(Math.max((R-a)/dd,(R-A)/DD,(R-X)/zz));
-   for(let n=n0;n<=n1;n++){
-    if(env){
-     buf.left=Math.max(L,Math.floor(center+Math.min((n-.5)*dd,(n-.5)*DD,(n-.5)*zz))-1);
-     buf.right=Math.min(R,Math.ceil(center+Math.max((n+.5)*dd,(n+.5)*DD,(n+.5)*zz))+1);
-     if(buf.left>=buf.right){buf.left=L;buf.right=R;continue}
-    }
-    // Complete inlays have no view clipping. The wooden backing fills
-    // the surrounding area, so a join never cuts through a square.
-    // A depth-dependent boundary preserves complete solids and fills
-    // continuous surfaces without rectangular cuts through the image.
-    buf.viewClip=env?{center,n,spacing:cam.spacing}:null;
-    for(let m=env?-4:0;m<=(env?4:0);m++){
-     buf.currentInstance=(n+32)*64+m+32;
-     triangle(buf,a+n*dd+m*100*hor*k,b,d,k,A+n*DD+m*100*hor*K,B,D,K,X+n*zz+m*100*hor*T,Y,Z,T,i,false)
-    }
-    buf.left=L;buf.right=R
-   }
-   buf.left=L;buf.right=R;buf.viewClip=null
-
   }
  }
 }
@@ -306,25 +245,20 @@ function shade(buf,scene,cam,mesh,light,sh,opts,output,hit,x0,y0,first,last,regi
  const rough=!!opts.fast,depthOnly=opts.view==='depth',samples=pattern.length;
  let step=aoStep(cam),sky=rgb(scene.sky[1]),haze=scene.haze/100,enableFog=!orbit&&haze>.001;
  let lx=light.x,ly=light.y,lz=light.z;
- function surface(index,pair,column,row,X,Y){
+ function surface(index,otherSample,column,row,X,Y){
    let i=id[index],n=0;if(orbit){n=i%stride-1;i-=n+1}
-   const q=(depth[index]+depth[pair])*.5;
+   const q=(depth[index]+depth[otherSample])*.5;
    if(depthOnly){const value=clamp(Math.round(134+q*232/scene.span),9,255);return 0xff000000|value*65793}
    const vy=(slant-kt*(Y-cam.focusY)/scale)/(up+slant*rake),vz=1-rake*vy;
-   const a=(u[index]+u[pair])*.5,b=(v[index]+v[pair])*.5,c=1-a-b;
+   const a=(u[index]+u[otherSample])*.5,b=(v[index]+v[otherSample])*.5,c=1-a-b;
    let x=t[i]*c+t[i+6]*a+t[i+12]*b+n*100,y=t[i+1]*c+t[i+7]*a+t[i+13]*b,z=t[i+2]*c+t[i+8]*a+t[i+14]*b;
    let nx=t[i+3]*c+t[i+9]*a+t[i+15]*b,ny=t[i+4]*c+t[i+10]*a+t[i+16]*b,nz=t[i+5]*c+t[i+11]*a+t[i+17]*b;
    let vx=((X-center)*kt-cam.swing)/hor;
-   if(cam.parallel){
-    const instance=buf.instance[index],eye=Math.floor(instance/64)-32,repeat=instance%64-32;
-    x+=100*repeat;
-    vx=((X-center-eye*cam.origin)*kt-cam.swing)/hor
-   }
    let ex=vx*cs+vz*sn,ey=vy,ez=vz*cs-vx*sn;
    let f=1/Math.sqrt(ex*ex+ey*ey+ez*ez);ex*=f;ey*=f;ez*=f;
    let nf=1/(Math.sqrt(nx*nx+ny*ny+nz*nz)||1);if(nx*ex+ny*ey+nz*ez<0)nf=-nf;
    nx*=nf;ny*=nf;nz*=nf;
-   let col=t[i+18],m=t[i+19]&~inset,r=col>>16,g=col>>8&255,bl=col&255;
+   let col=t[i+18],m=t[i+19],r=col>>16,g=col>>8&255,bl=col&255;
    let dot=nx*lx+ny*ly+nz*lz,ndv=Math.max(0,nx*ex+ny*ey+nz*ez);
    let shadow=sh&&dot>0?getShadow(sh,x,y,z,dot):0;
    let sun=Math.sqrt(Math.max(.001,dot))*(1-shadow*.955);
@@ -395,7 +329,7 @@ function shade(buf,scene,cam,mesh,light,sh,opts,output,hit,x0,y0,first,last,regi
    // Full coverage by one triangle only needs one shading evaluation.
    // Silhouettes, small features and interior edges retain all samples.
    let same=true;
-   for(let j=1;j<samples;j++)if(id[index+j*plane]!==face||buf.instance&&buf.instance[index+j*plane]!==buf.instance[index]){same=false;break}
+   for(let j=1;j<samples;j++)if(id[index+j*plane]!==face){same=false;break}
    if(same){
     if(face>=0)output[out]=surface(index,samples===1?index:index+plane,col,row,X+.5,Y+.5);
     continue

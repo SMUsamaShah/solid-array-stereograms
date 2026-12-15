@@ -50,7 +50,7 @@ function arrange(){
 }
 new ResizeObserver(arrange).observe(area);
 function placeLabel(){
- $('status').textContent=mode==='orbit'?('Drag to orbit '+(isolated&&current()?current().name:'the scene')):mode==='depth'?'White is near · Black is far':mode==='wiggle'?'Moving view · Switch to Stereo to free-view':zoom>1?'Drag to pan · Fit to edit':(scene.cross?'Cross your eyes gently':'Look through the image')+($('dots').checked?' until the dots merge.':' to see depth.')
+ $('status').textContent=mode==='orbit'?('Drag to orbit '+(isolated&&current()?current().name:'the scene')):mode==='depth'?'White is near · Black is far':mode==='wiggle'?'Moving view · Switch to Stereo to free-view':zoom>1?'Drag to pan · Fit to edit':'Cross your eyes gently'+($('dots').checked?' until the dots merge.':' to see depth.')
 }
 function guideGap(s){
  return Optics.period(s,-s.span*.34)/W
@@ -81,7 +81,7 @@ class Channel{
  constructor(){
   this.worker=null;this.task=null;this.waiting=null;this.rev=-1;
   try{
-   this.worker=new Worker('render-worker.js?v=9');
+   this.worker=new Worker('render-worker.js?v=10');
    this.worker.onmessage=e=>this.complete(e.data);
    this.worker.onerror=e=>{
     e.preventDefault();this.worker?.terminate();this.worker=null;
@@ -279,11 +279,7 @@ function bindSliders(sel,obj,preview,finish){
 }
 function controls(){
  $('projectName').textContent=scene.title;
- $('viewing').value=scene.cross?'cross':'parallel';
- $('viewing').onchange=()=>{
-  scene.cross=$('viewing').value==='cross';
-  commit();controls();arrange();update()
- };
+ $('viewing').value='cross';
  $('pitch').innerHTML=slider('pitch','Repeat width',165,455,scene.pitch,' px');
  $('range').innerHTML=slider('range','Depth range',0,45,scene.range,'%');
  bindSliders('#controls',scene,()=>update(true),()=>{commit();update()})
@@ -354,7 +350,7 @@ function activate(s){
 function chooseScene(i){
  activate(fresh(i));modal.close();commit();
  if(i===3)$('starter').hidden=true;
- if(i<3){$('starter').src='previews/'+scene.key+'.webp?v=9';$('starter').alt=scene.title;$('starter').hidden=false}
+ if(i<3){$('starter').src='previews/'+scene.key+'.webp?v=10';$('starter').alt=scene.title;$('starter').hidden=false}
  refresh(i<3);
  if(innerWidth<=860)window.scrollTo({top:0,behavior:'smooth'})
 }
@@ -481,7 +477,7 @@ $('scenes').onclick=()=>{
  show('3D scenes','<p class="hint">Choose a new scene. Undo returns to your current one.</p><div id="choices"></div>'+classic);
  scenes.forEach((p,i)=>{
   let b=document.createElement('button');b.className='card';
-  b.innerHTML='<img class="thumb" alt="" src="previews/'+p.key+'-sm.webp?v=9"><div><strong>'+p.title+'</strong><span class="muted">'+p.description+'</span></div>';
+  b.innerHTML='<img class="thumb" alt="" src="previews/'+p.key+'-sm.webp?v=10"><div><strong>'+p.title+'</strong><span class="muted">'+p.description+'</span></div>';
   b.onclick=()=>chooseScene(i);$('choices').append(b)
  })
 };
@@ -580,12 +576,10 @@ $('files').onclick=()=>{
  $('open').onclick=()=>{$('projectInput').value='';$('projectInput').click()}
 };
 function validate(s){
+ s=Object.fromEntries(['format','title','key','base','scale','pitch','range','span','elev','sky','light','haze','objects'].map(k=>[k,s[k]]));
  const valid=(x,lo,hi)=>Number.isFinite(x)&&x>=lo&&x<=hi;
  const color=v=>typeof v==='string'&&/^#[0-9a-f]{6}$/i.test(v);
- if(s.format!=='solid-array-1'||!scenes.some(a=>a.key===s.key)||typeof s.title!=='string'||typeof s.cross!=='boolean'||!Array.isArray(s.sky)||s.sky.length!==2||!s.sky.every(color)||!Array.isArray(s.objects))throw Error();
- // Retain older scenes after removing the separate pair view.
- delete s.pair;
- delete s.perspective;
+ if(s.format!=='solid-array-1'||!scenes.some(a=>a.key===s.key)||typeof s.title!=='string'||!Array.isArray(s.sky)||s.sky.length!==2||!s.sky.every(color)||!Array.isArray(s.objects))throw Error();
  for(let [k,min,max] of [['pitch',165,455],['range',0,45],['base',180,1100],['scale',100,500],['elev',6,68],['span',330,1200],['haze',0,85],['light',-85,85]])if(!valid(s[k],min,max))throw Error();
  let ids=new Set();
  for(let l of s.objects){
@@ -621,7 +615,7 @@ $('export').onclick=()=>{
  $('kind').onchange=()=>{
   $('include').hidden=$('kind').value!=='stereo';
   $('aaField').hidden=$('kind').value==='depth';
-  $('exportHint').textContent=$('kind').value==='orbit'?'Renders the current orbit camera.':$('kind').value==='depth'?'Exports the visible 3D surfaces as grayscale depth.':'Exports the full '+(scene.cross?'cross-eyed':'parallel')+' stereogram regardless of zoom. Adjust display size when viewing.'
+  $('exportHint').textContent=$('kind').value==='orbit'?'Renders the current orbit camera.':$('kind').value==='depth'?'Exports the visible 3D surfaces as grayscale depth.':'Exports the full cross-eyed stereogram regardless of zoom. Adjust display size when viewing.'
  };
  $('kind').onchange();
  $('png').onclick=()=>{
@@ -649,9 +643,8 @@ $('export').onclick=()=>{
 };
 $('guide').onclick=()=>{
  const gap=z=>Math.round(Optics.period(scene,z));
- show('Viewing and building in 3D','<h3>Find the third dot</h3><p>Choose Stereo and Parallel. Look through the picture until the two dots appear as three. Let the middle dot come into focus. Reduce zoom if the dots are too far apart.</p>'+
- '<h3>Viewing method</h3><p>Choose Parallel to look through the image or Cross-eyed to focus in front of it. The two methods need opposite changes in the distance between matching details as depth changes.</p>'+
- '<p>Below the picture, Repeat width adjusts the separation between views. Depth range changes the perspective and stereo depth. Both viewing methods preserve the proportions of each solid. Parallel repeats complete checkerboard panels on one wooden backing. Wood separates the panels, and every marble square stays intact. Connected buildings and ground can extend between views.</p>'+
+ show('Viewing and building in 3D','<h3>Find the third dot</h3><p>Choose Stereo. Focus gently in front of the picture until the two dots appear as three. Let the middle dot come into focus. Reduce zoom if the dots are too far apart.</p>'+
+ '<p>Below the picture, Repeat width adjusts the separation between views. Depth range changes the perspective and stereo depth.</p>'+
  '<h3>Look around a model</h3><p>Tap a tower or a chess piece. Select Orbit 3D and drag to turn it. Object shows the selected mesh. Scene shows three neighbouring sections together. Choose Stereo to return.</p>'+
  '<h3>How the solid array works</h3><p>The world repeats every 100 units along X. Each mesh point projects differently from neighbouring viewpoints. A surface hidden by a column in one view can appear through an arch in the next.</p>'+
  '<p>In your 1800 px export, matching points on the ground are '+gap(-140)+' px apart at the back (Z = −140) and '+gap(140)+' px apart at the front (Z = 140).</p>'+
@@ -670,15 +663,11 @@ async function start(){
   if(/^\d{1,2}$/.test(range)&&Number(range)<=45){
    demo.range=Number(range);custom=demo.range!==scenes[preset].range
   }
-  const view=params.get('view');
-  if(view==='cross'){
-   demo.cross=true;custom=true
-  }
   activate(demo);try{history.replaceState(null,'',location.pathname)}catch{}
  }
  else try{let data=await readStored();if(data){activate(validate(data));restored=true}}catch{}
  if(restored||custom||scene.key==='empty')$('starter').hidden=true;
- else{$('starter').src='previews/'+scene.key+'.webp?v=9';$('starter').alt=scene.title}
+ else{$('starter').src='previews/'+scene.key+'.webp?v=10';$('starter').alt=scene.title}
  latest=snapshot(scene);refresh(!$('starter').hidden)
 }
 start();

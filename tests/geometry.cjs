@@ -4,59 +4,53 @@ const size={width:1800,height:1100};
 for(const sceneIndex of [0,1,2]){
  let s=S.fresh(sceneIndex),mesh=S.construct(s.objects);
  assert(mesh.data.every(Number.isFinite));
- for(let cross of [false,true]){
-  s.cross=cross;
-  const cam=O.camera(s,size,mesh.bounds);
-  let maxY=0,maxX=0;
-  for(let i=0;i<mesh.data.length;i+=21)for(let j=i;j<i+18;j+=6){
-   let [x,y,z]=mesh.data.subarray(j,j+3);
-   let p=cam.project(x,y,z),q=cam.project(x,y,z,1);
-   maxY=Math.max(maxY,Math.abs(p[1]-q[1]));
-   maxX=Math.max(maxX,Math.abs(q[0]-p[0]-cam.spacing(z+y*cam.rake)))
+ const cam=O.camera(s,size,mesh.bounds);
+ let maxY=0,maxX=0;
+ for(let i=0;i<mesh.data.length;i+=21)for(let j=i;j<i+18;j+=6){
+  let [x,y,z]=mesh.data.subarray(j,j+3);
+  let p=cam.project(x,y,z),q=cam.project(x,y,z,1);
+  maxY=Math.max(maxY,Math.abs(p[1]-q[1]));
+  maxX=Math.max(maxX,Math.abs(q[0]-p[0]-cam.spacing(z+y*cam.rake)))
+ }
+ assert.equal(maxY,0);assert(maxX<1e-8);
+ assert(O.period(s,-100)<O.period(s,100));
+ let B=O.blank(1800,1100);
+ O.projectMesh(mesh,cam,B);
+ let stats=s.objects.map(o=>({kind:o.kind,name:o.name,count:0,min:1e5,max:-1e5,cover:0,paired:0,inBand:0,faces:new Set()}));
+ for(let j=0;j<B.id.length;j++){
+  let a=B.id[j];if(a<0)continue;
+  let idx=mesh.data[a+20]-1,v=stats[idx],q=B.depth[j],d=cam.spacing(q);
+  v.count++;v.min=Math.min(v.min,d);v.max=Math.max(v.max,d);
+  let X=j%1800;
+  // Reconstruct the surface sample from the triangle, not a flat row.
+  // Its nearest neighbouring pixel can match it, or hide it behind something closer.
+  if(X+Math.round(d)<1800){
+   v.inBand++;
+   let n=j+Math.round(d);
+   if(B.id[n]!==a&&B.depth[n]-q>4)v.cover++;
+   if(B.id[n]===a)v.paired++;
   }
-  assert.equal(maxY,0);assert(maxX<1e-8);
-  assert.equal(O.period(s,-100)>O.period(s,100),!cross);
-  let B=O.blank(1800,1100);
-  O.projectMesh(mesh,cam,B);
-  let stats=s.objects.map(o=>({kind:o.kind,name:o.name,count:0,min:1e5,max:-1e5,cover:0,paired:0,inBand:0,faces:new Set()}));
-  for(let j=0;j<B.id.length;j++){
-   let a=B.id[j];if(a<0)continue;
-   let idx=mesh.data[a+20]-1,v=stats[idx],q=B.depth[j],d=cam.spacing(q);
-   v.count++;v.min=Math.min(v.min,d);v.max=Math.max(v.max,d);
-   let X=j%1800;
-   // Reconstruct the surface sample from the triangle, not a flat row.
-   // Its nearest neighbouring pixel can match it, or hide it behind something closer.
-   if(X+Math.round(d)<1800){
-    v.inBand++;
-    let n=j+Math.round(d);
-    if(B.id[n]!==a&&B.depth[n]-q>4)v.cover++;
-    if(B.id[n]===a)v.paired++;
-   }
-   v.faces.add(a)
-  }
-  if(!cross)for(let v of stats)assert(v.count>0,'occluded preset object: '+v.name);
-  for(let v of stats.filter(v=>['eiffel','rook','knight','king','palace','wing'].includes(v.kind))){
-   const {name,count,min,max,paired,cover,faces}=v;
-   console.log(name,cross?'cross':'parallel',count,'pixels, gap',min.toFixed(2),max.toFixed(2),'matched',paired,'newly hidden',cover,'visible triangles',faces.size);
-   assert(max-min>2.2);assert(faces.size>100);assert(cover>12);assert(paired>300)
-  }
+  v.faces.add(a)
+ }
+ for(let v of stats.filter(v=>['eiffel','rook','knight','king','palace','wing'].includes(v.kind))){
+  const {name,count,min,max,paired,cover,faces}=v;
+  console.log(name,'cross-eyed',count,'pixels, gap',min.toFixed(2),max.toFixed(2),'matched',paired,'newly hidden',cover,'visible triangles',faces.size);
+  assert(max-min>2.2);assert(faces.size>100);assert(cover>12);assert(paired>300)
  }
 }
-// Preserve the original Cross-eyed camera exactly, and invert editing
-// coordinates for every visible Parallel view without altering the mesh.
+// Preserve the Cross-eyed projection and invert editing coordinates
+// for every visible view without altering the mesh.
 {
  const s=S.fresh(1),mesh=S.construct(s.objects),original=mesh.data.slice();
  const near=(a,b)=>assert(Math.abs(a-b)<1e-7,a+' differs from '+b);
- for(const range of [0,10,20,34,45])for(const cross of [false,true]){
-  const scene={...s,range,pitch:335,cross},c=O.camera(scene,size,mesh.bounds);
+ for(const range of [0,10,20,34,45]){
+  const scene={...s,range,pitch:335},c=O.camera(scene,size,mesh.bounds);
   for(const y of [0,25])for(const z of [-225,75,225])for(const n of [-2,0,2]){
    const x=25,[u,v]=c.project(x,y,z,n),[X,Z]=c.ground(u,v,y,n);
    near(X,x);near(Z,z);
-   if(cross){
-    const depth=range/(200-range),d=1-2*depth*(z+.29*y)/s.span;
-    near(u,900+scene.pitch*(1-depth)*(x+100*n)/(100*d));
-    near(v,s.base+s.scale*.01*(z*c.slant-y*c.up)/d)
-   }
+   const depth=range/(200-range),d=1-2*depth*(z+.29*y)/s.span;
+   near(u,900+scene.pitch*(1-depth)*(x+100*n)/(100*d));
+   near(v,s.base+s.scale*.01*(z*c.slant-y*c.up)/d)
   }
  }
  assert.deepEqual(mesh.data,original)

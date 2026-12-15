@@ -3,7 +3,7 @@
 // Right-handed axes: X across the street, Y up, Z towards the viewer.
 const Solids=(()=>{
  const TAU=Math.PI*2,RAD=TAU/360, stride=21;
- const STONE=0,GOLD=1,STEEL=2,GLASS=3,GRASS=4,LEAF=5,SLATE=6,MARBLE=7,WATER=8,WOOD=9,PORCELAIN=10,TILE=11,PLAIN=12,PEARL=13,INSET=16;
+ const STONE=0,GOLD=1,STEEL=2,GLASS=3,GRASS=4,LEAF=5,SLATE=6,MARBLE=7,WATER=8,WOOD=9,PORCELAIN=10,TILE=11,PLAIN=12,PEARL=13;
  const clamp=(n,a,b)=>n<a?a:n>b?b:n;
  const unit=(x,y,z)=>{let h=Math.sqrt(x*x+y*y+z*z)||1;return [x/h,y/h,z/h]};
  const mul=(c,m)=>Math.min(255,(c>>16)*m)<<16|Math.min(255,(c>>8&255)*m)<<8|Math.min(255,(c&255)*m);
@@ -174,9 +174,7 @@ const Solids=(()=>{
   for(let j=0;j<10;j++)for(let i=0;i<2;i++){
    let x=(i-.5)*50,z=j*50-225;
    g.box(x,-3,z,50,2.86,50,0x473121,WOOD);
-   // Preserve the complete checkerboard inlay in each stereo view.
-   // Its wooden backing can extend across the space between views.
-   g.box(x,-1,z,49.87,1,49.87,(i+j)%2?c:0xecdbbd,MARBLE|INSET)
+   g.box(x,-1,z,49.87,1,49.87,(i+j)%2?c:0xecdbbd,MARBLE)
   }
   g.box(0,-16,0,100,13,528,0x683418,WOOD);g.box(0,-12,0,100,1.2,529,brass,GOLD);
   for(let d of [-1,1]){
@@ -485,7 +483,7 @@ const Solids=(()=>{
    let finish=({polished:PORCELAIN,gold:GOLD,metal:STEEL,marble:MARBLE,matte:PLAIN})[o.finish];
    let lo=[Infinity,Infinity,Infinity],hi=[-Infinity,-Infinity,-Infinity];
    for(let i=start;i<g.end;i+=stride){
-    if(finish!==undefined)g.data[i+19]=finish|(g.data[i+19]&INSET);
+    if(finish!==undefined)g.data[i+19]=finish;
     for(let u=i;u<i+18;u+=6)for(let l=0;l<3;l++){let val=g.data[u+l];lo[l]=Math.min(lo[l],val);hi[l]=Math.max(hi[l],val)}
    }
    bounds[j]={lo,hi,start,end:g.end};
@@ -525,9 +523,9 @@ const Solids=(()=>{
  ];
  function fresh(i=0){
   const {title,key,base,scale,pitch,range,span,elev,sky,light,haze,objects}=scenes[i];
-  return {format:'solid-array-1',title,key,base,scale,pitch,range,span,elev,sky:sky.slice(),light,haze,cross:false,objects:objects.map(a=>part(...a))}
+  return {format:'solid-array-1',title,key,base,scale,pitch,range,span,elev,sky:sky.slice(),light,haze,objects:objects.map(a=>part(...a))}
  }
- return {stride,inset:INSET,construct,scenes,fresh,catalog,part,clamp,uid};
+ return {stride,construct,scenes,fresh,catalog,part,clamp,uid};
 })();
 if(typeof module!=='undefined')module.exports=Solids;
 

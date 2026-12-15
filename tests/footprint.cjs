@@ -1,6 +1,5 @@
 'use strict';
-// Relative placement is checked here. projection.cjs also verifies the
-// complete solid silhouette against a separate pinhole camera.
+// Check relative placement directly in the rendered board and piece.
 // Drag the same rook from the back row to the front. Measure independent
 // scanlines of the actual board and piece so this fails if the rasterizer
 // applies a different transform to either one, even if camera.project is OK.
