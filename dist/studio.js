@@ -81,7 +81,7 @@ class Channel{
  constructor(){
   this.worker=null;this.task=null;this.waiting=null;this.rev=-1;
   try{
-   this.worker=new Worker('render-worker.js?v=8');
+   this.worker=new Worker('render-worker.js?v=9');
    this.worker.onmessage=e=>this.complete(e.data);
    this.worker.onerror=e=>{
     e.preventDefault();this.worker?.terminate();this.worker=null;
@@ -354,7 +354,7 @@ function activate(s){
 function chooseScene(i){
  activate(fresh(i));modal.close();commit();
  if(i===3)$('starter').hidden=true;
- if(i<3){$('starter').src='previews/'+scene.key+'.webp?v=8';$('starter').alt=scene.title;$('starter').hidden=false}
+ if(i<3){$('starter').src='previews/'+scene.key+'.webp?v=9';$('starter').alt=scene.title;$('starter').hidden=false}
  refresh(i<3);
  if(innerWidth<=860)window.scrollTo({top:0,behavior:'smooth'})
 }
@@ -481,7 +481,7 @@ $('scenes').onclick=()=>{
  show('3D scenes','<p class="hint">Choose a new scene. Undo returns to your current one.</p><div id="choices"></div>'+classic);
  scenes.forEach((p,i)=>{
   let b=document.createElement('button');b.className='card';
-  b.innerHTML='<img class="thumb" alt="" src="previews/'+p.key+'-sm.webp?v=8"><div><strong>'+p.title+'</strong><span class="muted">'+p.description+'</span></div>';
+  b.innerHTML='<img class="thumb" alt="" src="previews/'+p.key+'-sm.webp?v=9"><div><strong>'+p.title+'</strong><span class="muted">'+p.description+'</span></div>';
   b.onclick=()=>chooseScene(i);$('choices').append(b)
  })
 };
@@ -651,7 +651,7 @@ $('guide').onclick=()=>{
  const gap=z=>Math.round(Optics.period(scene,z));
  show('Viewing and building in 3D','<h3>Find the third dot</h3><p>Choose Stereo and Parallel. Look through the picture until the two dots appear as three. Let the middle dot come into focus. Reduce zoom if the dots are too far apart.</p>'+
  '<h3>Viewing method</h3><p>Choose Parallel to look through the image or Cross-eyed to focus in front of it. The two methods need opposite changes in the distance between matching details as depth changes.</p>'+
- '<p>Below the picture, Repeat width adjusts the separation between views. Depth range changes the perspective and stereo depth. Both viewing methods preserve the proportions of each solid. Parallel fills the space between views with additional ground and building sections. At strong depth, transitions in the ground pattern can be visible.</p>'+
+ '<p>Below the picture, Repeat width adjusts the separation between views. Depth range changes the perspective and stereo depth. Both viewing methods preserve the proportions of each solid. Parallel repeats complete checkerboard panels on one wooden backing. Wood separates the panels, and every marble square stays intact. Connected buildings and ground can extend between views.</p>'+
  '<h3>Look around a model</h3><p>Tap a tower or a chess piece. Select Orbit 3D and drag to turn it. Object shows the selected mesh. Scene shows three neighbouring sections together. Choose Stereo to return.</p>'+
  '<h3>How the solid array works</h3><p>The world repeats every 100 units along X. Each mesh point projects differently from neighbouring viewpoints. A surface hidden by a column in one view can appear through an arch in the next.</p>'+
  '<p>In your 1800 px export, matching points on the ground are '+gap(-140)+' px apart at the back (Z = −140) and '+gap(140)+' px apart at the front (Z = 140).</p>'+
@@ -678,7 +678,7 @@ async function start(){
  }
  else try{let data=await readStored();if(data){activate(validate(data));restored=true}}catch{}
  if(restored||custom||scene.key==='empty')$('starter').hidden=true;
- else{$('starter').src='previews/'+scene.key+'.webp?v=8';$('starter').alt=scene.title}
+ else{$('starter').src='previews/'+scene.key+'.webp?v=9';$('starter').alt=scene.title}
  latest=snapshot(scene);refresh(!$('starter').hidden)
 }
 start();

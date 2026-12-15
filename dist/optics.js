@@ -1,6 +1,6 @@
 'use strict';
 const Optics=(S=>{
-const {clamp,stride}=S,rad=Math.PI/180;
+const {clamp,stride,inset}=S,rad=Math.PI/180;
 const lerp=(a,b,t)=>a+(b-a)*t;
 const ease=(a,b,t)=>{t=clamp((t-a)/(b-a),0,1);return t*t*(3-2*t)};
 const rgb=hex=>[parseInt(hex.slice(1,3),16),parseInt(hex.slice(3,5),16),parseInt(hex.slice(5,7),16)];
@@ -196,7 +196,7 @@ function makeShadow(mesh,s,cam,light,quality){
    A=(t[i]-Y*dx-x0)*sc,D=(t[i+2]-Y*dz-z0)*sc,
    E=(t[i+6]-y*dx-x0)*sc,F=(t[i+8]-y*dz-z0)*sc,
    G=(t[i+12]-v*dx-x0)*sc,H=(t[i+14]-v*dz-z0)*sc;
-  let env=cam.parallel&&cam.environment[t[i+20]-1];
+  let env=cam.parallel&&cam.environment[t[i+20]-1]&&!(t[i+19]&inset);
   let start=repeat?Math.ceil(-Math.max(A,E,G)/w):cam.parallel?(env?-4:0):idx<0?-1:0;
   let end=repeat?Math.floor(1-Math.min(A,E,G)/w):cam.parallel?(env?4:0):idx<0?1:0;
   for(let n=start;n<=end;n++){
@@ -234,7 +234,7 @@ function projectMesh(mesh,cam,buf,yOffset=0,xOffset=0){
    if(Math.max(b,B,Y)<0||Math.min(b,B,Y)>=buf.h)continue;
    // Keep the eye and environment copy for perspective-correct shading.
    buf.instance??=new Int16Array(buf.id.length);
-   const dd=cam.spacing(d),DD=cam.spacing(D),zz=cam.spacing(Z),env=cam.environment[t[i+20]-1],L=buf.left,R=buf.right;
+   const dd=cam.spacing(d),DD=cam.spacing(D),zz=cam.spacing(Z),env=cam.environment[t[i+20]-1]&&!(t[i+19]&inset),L=buf.left,R=buf.right;
    const n0=env?Math.floor(Math.min((L-center)/dd,(L-center)/DD,(L-center)/zz)-.5):Math.ceil(Math.min((L-a)/dd,(L-A)/DD,(L-X)/zz));
    const n1=env?Math.ceil(Math.max((R-center)/dd,(R-center)/DD,(R-center)/zz)+.5):Math.floor(Math.max((R-a)/dd,(R-A)/DD,(R-X)/zz));
    for(let n=n0;n<=n1;n++){
@@ -243,6 +243,8 @@ function projectMesh(mesh,cam,buf,yOffset=0,xOffset=0){
      buf.right=Math.min(R,Math.ceil(center+Math.max((n+.5)*dd,(n+.5)*DD,(n+.5)*zz))+1);
      if(buf.left>=buf.right){buf.left=L;buf.right=R;continue}
     }
+    // Complete inlays have no view clipping. The wooden backing fills
+    // the surrounding area, so a join never cuts through a square.
     // A depth-dependent boundary preserves complete solids and fills
     // continuous surfaces without rectangular cuts through the image.
     buf.viewClip=env?{center,n,spacing:cam.spacing}:null;
@@ -322,7 +324,7 @@ function shade(buf,scene,cam,mesh,light,sh,opts,output,hit,x0,y0,first,last,regi
    let f=1/Math.sqrt(ex*ex+ey*ey+ez*ez);ex*=f;ey*=f;ez*=f;
    let nf=1/(Math.sqrt(nx*nx+ny*ny+nz*nz)||1);if(nx*ex+ny*ey+nz*ez<0)nf=-nf;
    nx*=nf;ny*=nf;nz*=nf;
-   let col=t[i+18],m=t[i+19],r=col>>16,g=col>>8&255,bl=col&255;
+   let col=t[i+18],m=t[i+19]&~inset,r=col>>16,g=col>>8&255,bl=col&255;
    let dot=nx*lx+ny*ly+nz*lz,ndv=Math.max(0,nx*ex+ny*ey+nz*ez);
    let shadow=sh&&dot>0?getShadow(sh,x,y,z,dot):0;
    let sun=Math.sqrt(Math.max(.001,dot))*(1-shadow*.955);
