@@ -38,18 +38,22 @@ for(const sceneIndex of [0,1,2]){
   assert(max-min>2.2);assert(faces.size>100);assert(cover>12);assert(paired>300)
  }
 }
-// Preserve the Cross-eyed projection and invert editing coordinates
-// for every visible view without altering the mesh.
+// Keep the original camera and ground editing coordinates across depth.
 {
  const s=S.fresh(1),mesh=S.construct(s.objects),original=mesh.data.slice();
+ const pawn=s.objects.find(o=>o.kind==='pawn');
  const near=(a,b)=>assert(Math.abs(a-b)<1e-7,a+' differs from '+b);
  for(const range of [0,10,20,34,45]){
   const scene={...s,range,pitch:335},c=O.camera(scene,size,mesh.bounds);
-  for(const y of [0,25])for(const z of [-225,75,225])for(const n of [-2,0,2]){
-   const x=25,[u,v]=c.project(x,y,z,n),[X,Z]=c.ground(u,v,y,n);
+  const far=s.span*.5;
+  near(c.spacing(far),scene.pitch);
+  near(c.spacing(-far),scene.pitch*(1-range*.01));
+  for(const y of [0,25])for(const z of [-125,75,175])for(const n of [-2,0,3]){
+   const x=pawn.x+100*n,[u,v]=c.project(x,y,z);
+   const [X,Z]=c.ground(u,v,y);
    near(X,x);near(Z,z);
    const depth=range/(200-range),d=1-2*depth*(z+.29*y)/s.span;
-   near(u,900+scene.pitch*(1-depth)*(x+100*n)/(100*d));
+   near(u,900+scene.pitch*(1-depth)*x/(100*d));
    near(v,s.base+s.scale*.01*(z*c.slant-y*c.up)/d)
   }
  }

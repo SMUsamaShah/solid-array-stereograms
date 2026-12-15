@@ -81,7 +81,7 @@ class Channel{
  constructor(){
   this.worker=null;this.task=null;this.waiting=null;this.rev=-1;
   try{
-   this.worker=new Worker('render-worker.js?v=10');
+   this.worker=new Worker('render-worker.js?v=11');
    this.worker.onmessage=e=>this.complete(e.data);
    this.worker.onerror=e=>{
     e.preventDefault();this.worker?.terminate();this.worker=null;
@@ -255,7 +255,7 @@ function modes(){
  $('one').disabled=!current()||current().hidden;
  if($('one').disabled)isolated=false;
  $('one').classList.toggle('on',isolated);$('whole').classList.toggle('on',!isolated);
- all('#controls input[type=range]').forEach(el=>el.disabled=mode==='orbit');
+ $('range').querySelector('input').disabled=mode==='orbit';$('pitch').querySelector('input').disabled=mode==='orbit';
  $('viewing').disabled=mode==='orbit';
  $('controls').classList.toggle('orbiting',mode==='orbit');
  if(current()&&ins.dataset.isolated!==String(mode==='orbit'&&isolated))inspector();
@@ -350,7 +350,7 @@ function activate(s){
 function chooseScene(i){
  activate(fresh(i));modal.close();commit();
  if(i===3)$('starter').hidden=true;
- if(i<3){$('starter').src='previews/'+scene.key+'.webp?v=10';$('starter').alt=scene.title;$('starter').hidden=false}
+ if(i<3){$('starter').src='previews/'+scene.key+'.webp?v=11';$('starter').alt=scene.title;$('starter').hidden=false}
  refresh(i<3);
  if(innerWidth<=860)window.scrollTo({top:0,behavior:'smooth'})
 }
@@ -422,7 +422,7 @@ area.onpointerdown=e=>{
    select(l.id);
    let cam=Optics.camera(scene,{width:W,height:H});
    let P=cam.project(l.x,l.y,l.z),gap=cam.spacing(P[2]),cycle=Math.round((W*u-P[0])/gap);
-   Object.assign(drag,{l,cam,cycle,U:P[0]+gap*cycle,V:P[1]})
+   Object.assign(drag,{l,cam,U:P[0]+gap*cycle,V:P[1]})
   }
  }
  area.classList.add('moving')
@@ -432,7 +432,7 @@ area.onpointermove=e=>{
  touches.set(e.pointerId,e);
  if(touches.size>=2){if(pinch)zoomTo(span()/pinch);return}
  if(!drag)return;
- let {a,b,px,py,l,cam,cycle,w,h,orbit:o}=drag,dx=e.clientX-a,dy=e.clientY-b;
+ let {a,b,px,py,l,cam,w,h,orbit:o}=drag,dx=e.clientX-a,dy=e.clientY-b;
  if(Math.abs(dx)+Math.abs(dy)<3&&!drag.moved)return;drag.moved=true;
  if(o){
   if(drag.pan){orbit.panX=o.panX+dx/w;orbit.panY=o.panY+dy/h}
@@ -440,7 +440,7 @@ area.onpointermove=e=>{
   update(true)
  }else if(!l){panX=px+dx;panY=py+dy;arrange()}
  else{
-  const [x,z]=cam.ground(drag.U+dx*W/w,drag.V+dy*H/h,l.y,cycle);
+  const [x,z]=cam.ground(drag.U+dx*W/w,drag.V+dy*H/h,l.y);
   l.z=z;l.x=wrap(x);
   all('#params input').forEach(el=>slideUI(el,l[el.dataset.key]));
   document.querySelector('#list .selected small').textContent=l.z;update(true)
@@ -477,7 +477,7 @@ $('scenes').onclick=()=>{
  show('3D scenes','<p class="hint">Choose a new scene. Undo returns to your current one.</p><div id="choices"></div>'+classic);
  scenes.forEach((p,i)=>{
   let b=document.createElement('button');b.className='card';
-  b.innerHTML='<img class="thumb" alt="" src="previews/'+p.key+'-sm.webp?v=10"><div><strong>'+p.title+'</strong><span class="muted">'+p.description+'</span></div>';
+  b.innerHTML='<img class="thumb" alt="" src="previews/'+p.key+'-sm.webp?v=11"><div><strong>'+p.title+'</strong><span class="muted">'+p.description+'</span></div>';
   b.onclick=()=>chooseScene(i);$('choices').append(b)
  })
 };
@@ -642,16 +642,14 @@ $('export').onclick=()=>{
  }
 };
 $('guide').onclick=()=>{
- const gap=z=>Math.round(Optics.period(scene,z));
- show('Viewing and building in 3D','<h3>Find the third dot</h3><p>Choose Stereo. Focus gently in front of the picture until the two dots appear as three. Let the middle dot come into focus. Reduce zoom if the dots are too far apart.</p>'+
- '<p>Below the picture, Repeat width adjusts the separation between views. Depth range changes the perspective and stereo depth.</p>'+
+ show('Viewing and building in 3D','<h3>Find the third dot</h3><p>Choose Stereo. Focus gently in front of the picture until the two dots appear as three. Let the middle dot come into focus. Reduce zoom or repeat width if the gap is too wide. Try full screen in landscape on a phone.</p>'+
  '<h3>Look around a model</h3><p>Tap a tower or a chess piece. Select Orbit 3D and drag to turn it. Object shows the selected mesh. Scene shows three neighbouring sections together. Choose Stereo to return.</p>'+
- '<h3>How the solid array works</h3><p>The world repeats every 100 units along X. Each mesh point projects differently from neighbouring viewpoints. A surface hidden by a column in one view can appear through an arch in the next.</p>'+
- '<p>In your 1800 px export, matching points on the ground are '+gap(-140)+' px apart at the back (Z = −140) and '+gap(140)+' px apart at the front (Z = 140).</p>'+
+ '<h3>How the solid array works</h3><p>The 3D world repeats every 100 units along X. Each point on a mesh projects a little differently in every repeat. Your eyes pair neighbouring views. Surfaces that are hidden behind a column in one view can appear through an arch in the next.</p>'+
+ '<p>At ground level in this scene, two points 100 units apart on X appear '+Math.round(Optics.period(scene,-140))+' pixels apart at Z = −140 and '+Math.round(Optics.period(scene,140))+' pixels apart at Z = 140 in an 1800 px export.</p>'+
  '<h3>Build a scene</h3><p>Add a mesh or import an OBJ or uncompressed GLB. Drag on the stereogram to move an object along the ground. Height moves it up. Positive Z brings it closer. Shape & finish adjusts the three physical dimensions and materials.</p>'+
  '<p>For a continuous wall, set the façade to its original width and rotation. Its ends line up with the next copy. Position a second façade behind it and add a connecting wing to form a courtyard.</p>'+
  '<h3>See fine details</h3><p>Pause after zooming or panning to let the visible area sharpen. Stereo and Orbit use 4× anti-aliasing after you finish editing. Choose 8× in Export for the finest edges. Higher resolutions and more samples take longer.</p>'+
- '<h3>Fine-tune</h3><p>Depth shows the nearest visible surface in each pixel. Wiggle shifts the viewpoint. Camera & light changes the viewing angle, framing and shadows. A smaller depth span increases the stereo effect. If you see double, reduce the depth setting.</p>'+
+ '<h3>Fine-tune</h3><p>Depth shows the nearest visible surface in each pixel. Wiggle shifts the viewpoint. Camera & light changes the viewing angle, framing and shadows. A smaller depth span concentrates the effect around the centre. If you see double, reduce Depth range.</p>'+
  '<p class="hint">F toggles full screen. O switches between Orbit and Stereo. Ctrl or ⌘ with Z undoes, Shift Z redoes and S saves a copy.</p>'+classic)
 };
 async function start(){
@@ -667,7 +665,7 @@ async function start(){
  }
  else try{let data=await readStored();if(data){activate(validate(data));restored=true}}catch{}
  if(restored||custom||scene.key==='empty')$('starter').hidden=true;
- else{$('starter').src='previews/'+scene.key+'.webp?v=10';$('starter').alt=scene.title}
+ else{$('starter').src='previews/'+scene.key+'.webp?v=11';$('starter').alt=scene.title}
  latest=snapshot(scene);refresh(!$('starter').hidden)
 }
 start();

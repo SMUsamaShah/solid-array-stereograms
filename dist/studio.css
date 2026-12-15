@@ -103,34 +103,3 @@ button.active,button:hover.active{background:#243d36;color:var(--accent);border-
  #params{grid-template-columns:1fr 1fr;grid-template-rows:auto auto auto}
  #transform{margin:0}
 }
-
-
-/* Keep camera settings visible on small screens. */
-@media(max-width:720px){
- #controls{grid-template-columns:repeat(6,minmax(0,1fr));gap:10px 14px;padding:12px 14px}
- #controls .method{grid-column:1/5;display:flex;align-items:center;gap:12px}
- #controls .method>label{margin:0;font-size:.875rem}
- #controls .method .select{flex:1;max-width:175px}
- #controls .method select{font-size:.875rem;height:35px;padding:0 22px 0 9px}
- #controls #camera{grid-column:5/7;grid-row:1;justify-self:end;align-self:center;width:auto;min-width:0;gap:7px;padding:0 10px;font-size:.875rem}
- #controls #camera span{display:inline}
- #controls .slider .between{display:flex;font-size:.875rem;flex-wrap:nowrap;gap:3px}
- #controls .slider output{background:none;color:var(--accent);font-size:.8125rem;min-width:0;padding:0;margin:0;text-align:left}
- #controls .slider input{margin:4px 0 0;height:24px}
- #controls .slider{margin:0}
- #pitch,#range{grid-column:span 3}
-}
-@media(max-width:510px){
- #controls{padding:10px 12px 8px;gap:10px 12px}
- #controls #camera span span{display:none}
- #controls .method{gap:8px}
-}
-@media(max-width:385px){
- #controls{padding-inline:9px;column-gap:9px}
- #controls .method>label,#controls .method select,#controls #camera,#controls .slider .between{font-size:.8125rem}
- #controls #camera{gap:5px;padding:0 7px}
-}
-@media(max-width:350px){
- #controls .method>label{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
- #controls .slider .between{display:grid}
-}

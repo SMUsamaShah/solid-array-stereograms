@@ -24,32 +24,26 @@ function camera(s,{width:w,height:h,view='stereo',swing=0,azimuth=32,altitude=28
   scale=zoom*Math.min(w*.94/Math.max(1,footprint),h*.92/Math.max(dy+.33*footprint,footprint*.63,1));
   hor=scale;kt=0;focusY=h*.5+panY*h;center+=panX*w;
  }else{
-  kt=-2*range/span;scale=s.scale*.01*Fx;
+  kt=-2*range/span;
+  scale=s.scale*.01*Fx;
   hor=s.pitch*(1-range)*Fx/100;focusY=s.base*Fx;
  }
- const denom=q=>Math.max(.5,1+q*kt);
- function spacing(q){return 100*hor/denom(q)}
- // Both eyes have the same orientation. The off-axis frusta converge at
- // q = 0. Use the actual inverse distance even at the near clip limit.
- function shift(q){
-  return swing*.36*Fx*q/denom(q)
- }
+ function spacing(q){return hor*100/Math.max(.5,1+kt*q)}
  function project(X,Y,Z,cycle=0){
   let x=X-x0,y=Y-y0,z=Z-z0,u=x*cs-z*sn,d=z*cs+x*sn,q=d+rake*y;
-  let inv=1/denom(q);
-  return [center+hor*u*inv+cycle*spacing(q)+shift(q),focusY+scale*(d*slant-y*up)*inv,q,inv]
+  let inv=1/Math.max(.5,1+q*kt);
+  return [center+(hor*(u+cycle*100)+swing*q*Fx*.36)*inv,focusY+scale*(d*slant-y*up)*inv,q,inv]
  }
- function ground(u,v,y,cycle=0){
+ function ground(u,v,y){
+  // Invert the projection at the elevation of a dragged model.
   v-=focusY;
-  let z=(v*(1+kt*rake*y)+scale*up*y)/Math.max(.02,scale*slant-v*kt);
-  if(1+kt*(z+rake*y)<.5)z=(.5*v/scale+up*y)/slant;
+  const z=(v*(1+kt*rake*y)+scale*up*y)/Math.max(.02,scale*slant-v*kt);
   const Z=clamp(Math.round(z),-420,420),q=Z+rake*y;
-  return [(u-center-shift(q)-cycle*spacing(q))*denom(q)/hor,Z]
+  return [(u-center-swing*.36*Fx*q/Math.max(.5,1+kt*q))*100/spacing(q),Z]
  }
  return {w,h,orbit,solo,x0,y0,z0,scale,hor,kt,focusY,center,slant,up,cs,sn,rake,swing:swing*.36*Fx,project,
-         shift,spacing,ground}
+         spacing,ground}
 }
-
 function salt(x,z){
  let n=(Math.imul(x,1597334677)^Math.imul(z,3812015801))>>>0;
  n=Math.imul(n^(n>>>15),2246822519);n=Math.imul(n^(n>>>13),3266489917);
@@ -106,7 +100,7 @@ const patterns={
 };
 function blank(w,h,shadow=false,samples=1){
  let pattern=patterns[samples],plane=w*h,n=plane*pattern.length;
- return {w,h,pattern,plane,left:0,right:w,depth:new Float32Array(n).fill(-1e7),id:shadow?null:new Int32Array(n).fill(-1),u:shadow?null:new Float32Array(n),v:shadow?null:new Float32Array(n)}
+ return {w,h,pattern,plane,depth:new Float32Array(n).fill(-1e7),id:shadow?null:new Int32Array(n).fill(-1),u:shadow?null:new Float32Array(n),v:shadow?null:new Float32Array(n)}
 }
 // Constant-increment barycentric plane equations. Q is the z test;
 // attribute weights are perspective corrected before interpolation.
@@ -114,14 +108,14 @@ function triangle(B,x0,y0,z0,k0,x1,y1,z1,k1,x2,y2,z2,k2,face,shadow){
  const {w,h,pattern,plane}=B;
  const xmin=Math.min(x0,x1,x2),xmax=Math.max(x0,x1,x2);
  const ymin=Math.min(y0,y1,y2),ymax=Math.max(y0,y1,y2);
- if(xmax<B.left||xmin>=B.right||ymax<0||ymin>=h)return;
+ if(xmax<0||xmin>=w||ymax<0||ymin>=h)return;
  let X=x1-x0,Y=y1-y0,U=x2-x0,V=y2-y0,det=X*V-U*Y;
  if(Math.abs(det)<1e-7)return;
  let inv=1/det,du=V*inv,dv=-Y*inv,eu=-U*inv,ev=X*inv;
  let dz1=z1-z0,dz2=z2-z0,dk1=k1-k0,dk2=k2-k0;
  for(let sample=0;sample<pattern.length;sample++){
   const px=pattern[sample][0],py=pattern[sample][1];
-  const l=Math.max(B.left,Math.ceil(xmin-px)),r=Math.min(B.right-1,Math.floor(xmax-px));
+  const l=Math.max(0,Math.ceil(xmin-px)),r=Math.min(w-1,Math.floor(xmax-px));
   const a=Math.max(0,Math.ceil(ymin-py)),b=Math.min(h-1,Math.floor(ymax-py));
   if(l>r||a>b)continue;
   let u0=(l+px-x0)*du+(a+py-y0)*eu,v0=(l+px-x0)*dv+(a+py-y0)*ev;
@@ -192,8 +186,7 @@ function projectMesh(mesh,cam,buf,yOffset=0,xOffset=0){
   }else{
    if(Math.max(b,B,Y)<0||Math.min(b,B,Y)>=buf.h)continue;
    let dx=k*hor*100,DX=K*hor*100,tx=T*hor*100;
-   const lo=buf.left,hi=buf.right;
-   let start=Math.ceil(Math.min((lo-a)/dx,(lo-A)/DX,(lo-X)/tx)),end=Math.floor(Math.max((hi-a)/dx,(hi-A)/DX,(hi-X)/tx));
+   let start=Math.ceil(Math.min(-a/dx,-A/DX,-X/tx)),end=Math.floor(Math.max((w-a)/dx,(w-A)/DX,(w-X)/tx));
    for(let n=start;n<=end;n++)triangle(buf,a+n*dx,b,d,k,A+n*DX,B,D,K,X+n*tx,Y,Z,T,i,false)
   }
  }
@@ -245,12 +238,12 @@ function shade(buf,scene,cam,mesh,light,sh,opts,output,hit,x0,y0,first,last,regi
  const rough=!!opts.fast,depthOnly=opts.view==='depth',samples=pattern.length;
  let step=aoStep(cam),sky=rgb(scene.sky[1]),haze=scene.haze/100,enableFog=!orbit&&haze>.001;
  let lx=light.x,ly=light.y,lz=light.z;
- function surface(index,otherSample,column,row,X,Y){
+ function surface(index,pair,column,row,X,Y){
    let i=id[index],n=0;if(orbit){n=i%stride-1;i-=n+1}
-   const q=(depth[index]+depth[otherSample])*.5;
+   const q=(depth[index]+depth[pair])*.5;
    if(depthOnly){const value=clamp(Math.round(134+q*232/scene.span),9,255);return 0xff000000|value*65793}
    const vy=(slant-kt*(Y-cam.focusY)/scale)/(up+slant*rake),vz=1-rake*vy;
-   const a=(u[index]+u[otherSample])*.5,b=(v[index]+v[otherSample])*.5,c=1-a-b;
+   const a=(u[index]+u[pair])*.5,b=(v[index]+v[pair])*.5,c=1-a-b;
    let x=t[i]*c+t[i+6]*a+t[i+12]*b+n*100,y=t[i+1]*c+t[i+7]*a+t[i+13]*b,z=t[i+2]*c+t[i+8]*a+t[i+14]*b;
    let nx=t[i+3]*c+t[i+9]*a+t[i+15]*b,ny=t[i+4]*c+t[i+10]*a+t[i+16]*b,nz=t[i+5]*c+t[i+11]*a+t[i+17]*b;
    let vx=((X-center)*kt-cam.swing)/hor;
@@ -381,7 +374,7 @@ function render(scene,options={}){
  return r.value
 }
 function period(s,Z=0,Y=0){
- const cam=camera(s,{width:1800,height:1100});return cam.spacing(Z+cam.rake*Y)
+ let cam=camera(s,{width:1800,height:1100});return cam.project(100,Y,Z)[0]-cam.project(0,Y,Z)[0]
 }
 return {render,bands,camera,period,projectMesh,blank};
 })(typeof Solids==='undefined'?require('./mesh.js'):Solids);
