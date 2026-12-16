@@ -81,7 +81,7 @@ class Channel{
  constructor(){
   this.worker=null;this.task=null;this.waiting=null;this.rev=-1;
   try{
-   this.worker=new Worker('render-worker.js?v=15');
+   this.worker=new Worker('render-worker.js?v=16');
    this.worker.onmessage=e=>this.complete(e.data);
    this.worker.onerror=e=>{
     e.preventDefault();this.worker?.terminate();this.worker=null;
@@ -354,7 +354,7 @@ function activate(s){
  scene=s;selected=scene.objects.find(o=>o.kind===scenes.find(p=>p.key===scene.key)?.focus)?.id||scene.objects.at(-1)?.id||null;
  zoom=1;panX=0;panY=0;mode='stereo';lastRender=null;
 }
-const preview=(key,viewing,small=false)=>'previews/'+key+(viewing==='parallel'&&key!=='empty'?'-parallel':'')+(small?'-sm':'')+'.webp?v=15';
+const preview=(key,viewing,small=false)=>'previews/'+key+(viewing==='parallel'&&key!=='empty'?'-parallel':'')+(small?'-sm':'')+'.webp?v=16';
 function chooseScene(i){
  const encoding=scene.encoding;activate(fresh(i,scene.viewing));scene.encoding=encoding;modal.close();commit();
  $('starter').hidden=scene.key==='empty'||scene.encoding==='depth';
@@ -655,7 +655,7 @@ $('export').onclick=()=>{
 };
 $('guide').onclick=()=>{
  show('Viewing and building in 3D','<h3>Find the third dot</h3><p>Choose Stereo and show the focus dots. For <strong>Cross-eyed</strong>, focus in front of the picture. For <strong>Parallel</strong>, relax your gaze as if looking through the screen at something far away. Let the two dots become three, then bring the middle one into focus. If the dots stay too far apart, zoom out.</p>'+
- '<p><strong>Parallel · continuous</strong> keeps the board and walls joined across repeats. Front rows get taller and slightly narrower. Pieces grow in both dimensions as they come closer. <strong>Parallel · solid</strong> keeps the earlier projection.</p>' +
+ '<p>Both parallel views make nearby pieces look larger. <strong>Parallel · solid</strong> fills more of the frame. <strong>Parallel · continuous</strong> leaves more room for the closest pieces. A full-width board joins across repeats. Reduce its scale to see separate, complete copies.</p>' +
  '<p>Each method remembers its own repeat width, angle and horizon. In Parallel, the repeat width is measured at the middle of the scene. Closer details repeat a little more tightly. Start with low depth and increase it once the image comes into focus.</p>'+
  '<h3>Look around a model</h3><p>Tap a tower or a chess piece. Select Orbit 3D and drag to turn it. Object shows the selected mesh. Scene shows three neighbouring sections together. Choose Stereo to return.</p>'+
  '<h3>How the solid array works</h3><p>The 3D world repeats every 100 units along X. Each point on a mesh projects a little differently in every repeat. Your eyes pair neighbouring views. Surfaces that are hidden behind a column in one view can appear through an arch in the next.</p>'+

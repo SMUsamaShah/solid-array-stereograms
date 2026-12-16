@@ -486,7 +486,7 @@ const Solids=(()=>{
     if(finish!==undefined)g.data[i+19]=finish;
     for(let u=i;u<i+18;u+=6)for(let l=0;l<3;l++){let val=g.data[u+l];lo[l]=Math.min(lo[l],val);hi[l]=Math.max(hi[l],val)}
    }
-   bounds[j]={lo,hi,start,end:g.end,kind:o.kind,anchorX:o.x};
+   bounds[j]={lo,hi,start,end:g.end,anchorX:o.x};
   }
   return {data:g.data.subarray(0,g.end),bounds}
  }

@@ -134,7 +134,14 @@ for(const z of [-200,0,200]){
   });
   if(range)assert(widths[0]<widths[1],'Front rook must be larger');
   else near(widths[0],widths[1],2);
-  if(range===45)console.log('Rook base widths at 1200 px, rear and front',widths)
+  // Both parallel modes use the same perspective, even though Continuous
+  // fits the scene more tightly. Compare actual pixels to the Solid lens.
+  const solid=O.camera(scene,{...size,encoding:'solid'});
+  near(widths[1]/widths[0],solid.inverse(225)/solid.inverse(-225),.04);
+  if(range===45){
+   assert(widths[1]>widths[0]*1.7,'Distant rook is too large');
+   console.log('Rook base widths at 1200 px, rear and front',widths)
+  }
  }
 }
 console.log('Depth stereo, occlusion, uninterrupted ranks, king silhouettes and crop checks passed.');

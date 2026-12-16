@@ -12,16 +12,12 @@ function union(bounds){
 }
 // At a virtual distance t behind the screen (in viewing distances),
 // similar triangles give t/(1+t) eye spacings. Set the far plane at t=2
-// and advance by the selected depth. Fit the ratio of the end separations
-// with the same signed perspective equation as the crossed view.
+// and advance by the selected depth. This controls the stereo separation,
+// independently of how large a model looks.
 function parallelRange(percent){
  const t=2-percent/100,far=2/3,near=t/(1+t);
  return (far-near)/(far+near)
 }
-// In continuous mode tiled surfaces run from one repeat to the next.
-// A freestanding mesh is positioned by its origin, even across a seam.
-const joined=new Set(['board','ground','river','stairs','court','palace','wing','trees','city']);
-function anchorOf(b){return joined.has(b.kind)?null:b.anchorX}
 function camera(s,{width:w,height:h,view='stereo',swing=0,azimuth=32,altitude=28,zoom=1,focus=-1,panX=0,panY=0,natural=false,encoding=s.encoding},bounds=[]){
  let orbit=view==='orbit', solo=orbit&&focus>=0&&!!bounds[focus];
  const parallel=!orbit&&s.viewing==='parallel';
@@ -44,52 +40,57 @@ function camera(s,{width:w,height:h,view='stereo',swing=0,azimuth=32,altitude=28
   scale=parallel?hor*s.scale/(S.scenes.find(p=>p.key===s.key)?.scale||s.scale):s.scale*.01*Fx;
   focusY=s.base*Fx
  }
- const continuous=parallel&&!natural&&encoding==='depth';
- // Behind the screen, t(q) = tMid - r*q/span in viewing distances.
- // The gap varies with t/(1+t), magnification with 1/(1+t). Normalize
- // both at mid-depth. Their common denominator lets the rasterizer
- // carry exact subpixel disparities through a triangle, including at
- // occlusion edges. No screen pixels need to be copied between pieces.
- const r=s.range/100,tMid=2-r/2;
- const projectionKt=continuous?-r/((1+tMid)*span):parallel?-2*(s.range/(200-s.range))/span:kt;
- const taper=continuous?r/(tMid*span):0;
- // Size the models to fit at the near plane. Use the same factor on
- // both axes so the circular bases keep their proportions.
- const fit=1-taper*span/2;
+ const stereo=parallel&&!natural,continuous=stereo&&encoding==='depth';
+ const lens=s.range/(200-s.range);
+ const projectionKt=parallel?-2*lens/span:kt;
+ // The repeat and the solid share a perspective denominator. Choose the
+ // numerator so the parallel separation ratio at +/- span/2 is preserved.
+ const taper=stereo?2*(lens+range)/(1+lens*range)/span:0;
+ const fit=continuous?1-taper*span/2:1;
  if(continuous)scale*=fit;
- // Avoid a zero or reversed gap on meshes far outside the depth span.
- function grid(q){return Math.max(.5*Math.max(.5,1+projectionKt*q),1-taper*q)}
- function layoutX(x,q,anchor){
-  return anchor==null?x*grid(q):anchor*grid(q)+(x-anchor)*fit
+ // Stop both gradients together outside the working depth range. The
+ // smallest repeat in unprojected coordinates is half its nominal width.
+ const limit=taper>0 ? .5/taper : Infinity;
+ function inverse(q){return 1/Math.max(.5,1+projectionKt*Math.min(q,limit))}
+ function grid(q){return Math.max(.5,1-taper*q)}
+ function placements(mesh){
+  if(!stereo)return [];
+  return mesh.bounds.map(({lo,hi,anchorX})=>{
+   // Free meshes use the lens at their own pivot. Beyond half a repeat
+   // at mid-depth, linearly interpolate the projected width to one whole
+   // repeat at width 100. The gap closes continuously as a mesh grows.
+   const width=hi[0]-lo[0];
+   const weight=width*fit<=50?1:Math.max(0,(100-width)/(width*(2*fit-1)));
+   return {anchor:anchorX,weight}
+  })
  }
- function shadowX(x,q,anchor){
-  return anchor==null?x:anchor+(x-anchor)*fit/grid(q)
+ function layoutX(x,q,anchor,weight){
+  const g=grid(q);
+  return x*g+(x-anchor)*weight*(fit-g)
  }
- const rise=0;
- function floor(z){return z}
+ function shadowX(x,q,p){
+  return p?layoutX(x,q,p.anchor,p.weight)/grid(q):x
+ }
  function stereoGap(q){
-  return continuous?hor*100*grid(q)/Math.max(.5,1+projectionKt*q):hor*100/Math.max(.5,1+kt*q)
+  return stereo?hor*100*grid(q)*inverse(q):hor*100/Math.max(.5,1+kt*q)
  }
- function spacing(q){return natural&&parallel?hor*100/Math.max(.5,1+projectionKt*q):stereoGap(q)}
- function project(X,Y,Z,cycle=0,anchor=null){
+ function spacing(q){return natural&&parallel?hor*100*inverse(q):stereoGap(q)}
+ // With no mesh supplied, project the pivot itself (picking and dragging).
+ function project(X,Y,Z,cycle=0,anchor=X,weight=1){
   let x=X-x0,y=Y-y0,z=Z-z0,u=x*cs-z*sn,d=z*cs+x*sn,q=d+rake*y;
-  let inv=1/Math.max(.5,1+projectionKt*q);
-  if(continuous)u=layoutX(u,q,anchor);
+  let inv=inverse(q);
+  if(stereo)u=layoutX(u,q,anchor,weight);
   return [center+(hor*u+swing*q*Fx*.36)*inv+cycle*spacing(q),focusY+scale*(d*slant-y*up)*inv,q,inv]
  }
  function ground(u,v,y){
-  // Invert the projected ground plane, then unwrap the nearest repeat.
   v-=focusY;
-  const z=(v*(1+projectionKt*rake*y)+scale*up*y)/Math.max(.02,scale*slant-v*projectionKt);
+  let z=(v*(1+projectionKt*rake*y)+scale*up*y)/Math.max(.02,scale*slant-v*projectionKt);
+  if(z+rake*y>limit)z=(v/inverse(limit)/scale+up*y)/slant;
   const Z=clamp(Math.round(z),-420,420),q=Z+rake*y;
-  const f=1/Math.max(.5,1+projectionKt*q);
-  const raw=(u-center-swing*.36*Fx*q*f)/(hor*f);
-  if(continuous)return [raw/grid(q),Z];
-  const worldPeriod=spacing(q)/(hor*f),n=Math.round(raw/worldPeriod);
-  return [raw-n*worldPeriod+n*100,Z]
+  return [(u-center-swing*.36*Fx*q*inverse(q))*100/spacing(q),Z]
  }
- return {w,h,orbit,solo,x0,y0,z0,scale,hor,kt,projectionKt,parallel:parallel&&!natural,focusY,center,slant,up,cs,sn,rake,swing:swing*.36*Fx,project,
-         spacing,stereoGap,ground,rise,floor,continuous,grid,layoutX,shadowX,taper,fit}
+ return {w,h,orbit,solo,x0,y0,z0,scale,hor,kt,projectionKt,parallel:stereo,focusY,center,slant,up,cs,sn,rake,swing:swing*.36*Fx,project,
+         spacing,stereoGap,ground,rise:0,continuous,grid,placements,layoutX,shadowX,taper,fit,inverse,limit}
 }
 function salt(x,z){
  let n=(Math.imul(x,1597334677)^Math.imul(z,3812015801))>>>0;
@@ -151,7 +152,7 @@ function blank(w,h,shadow=false,samples=1){
 }
 // Constant-increment barycentric plane equations. Q is the z test;
 // attribute weights are perspective corrected before interpolation.
-function triangle(B,x0,y0,z0,k0,x1,y1,z1,k1,x2,y2,z2,k2,face,shadow,basis,clip){
+function triangle(B,x0,y0,z0,k0,x1,y1,z1,k1,x2,y2,z2,k2,face,shadow){
  const {w,h,pattern,plane}=B;
  const xmin=Math.min(x0,x1,x2),xmax=Math.max(x0,x1,x2);
  const ymin=Math.min(y0,y1,y2),ymax=Math.max(y0,y1,y2);
@@ -175,22 +176,9 @@ function triangle(B,x0,y0,z0,k0,x1,y1,z1,k1,x2,y2,z2,k2,face,shadow,basis,clip){
      let f=1/(k0+dk1*u+dk2*v);fu*=k1*f;fv*=k2*f
     }
     let z=z0+fu*dz1+fv*dz2;
-    if(clip){
-     const gap=clip.period/Math.max(.5,1+clip.kt*z);
-     const center=clip.center+clip.swing*z/Math.max(.5,1+clip.projectionKt*z)+clip.n*gap;
-     if(Math.abs(x+px-center)>gap*.5)continue
-    }
     if(z<=B.depth[i])continue;
     B.depth[i]=z;
-    if(!shadow){
-     if(basis){
-      // Retain the original triangle's barycentrics for surface shading.
-      const fw=1-fu-fv;
-      B.u[i]=fw*basis[0][3]+fu*basis[1][3]+fv*basis[2][3];
-      B.v[i]=fw*basis[0][4]+fu*basis[1][4]+fv*basis[2][4]
-     }else{B.u[i]=fu;B.v[i]=fv}
-     B.id[i]=face
-    }
+    if(!shadow){B.u[i]=fu;B.v[i]=fv;B.id[i]=face}
    }
   }
  }
@@ -210,14 +198,15 @@ function makeShadow(mesh,s,cam,light,quality){
  let sc=Math.min(quality*5,Math.sqrt(6800000/((x1-x0)*(z1-z0))));
  let w=Math.ceil((x1-x0)*sc);sc=w/(x1-x0);let h=Math.ceil((z1-z0)*sc);
  let B=blank(w,h,true);
+ const positions=cam.placements(mesh);
  for(let i=0;i<t.length;i+=stride){
   if(idx>=0&&t[i+20]!==idx+1)continue;
-  // Cast and receive shadows in the same 100-unit cell as the board.
-  const anchor=cam.continuous?anchorOf(mesh.bounds[t[i+20]-1]):null;
+  // Cast and receive shadows in the same periodic coordinates as the mesh.
+  const placement=positions[t[i+20]-1];
   let Y=t[i+1],y=t[i+7],v=t[i+13],
-   A=(cam.shadowX(t[i],t[i+2]+cam.rake*Y,anchor)-Y*dx-x0)*sc,D=(t[i+2]-Y*dz-z0)*sc,
-   E=(cam.shadowX(t[i+6],t[i+8]+cam.rake*y,anchor)-y*dx-x0)*sc,F=(t[i+8]-y*dz-z0)*sc,
-   G=(cam.shadowX(t[i+12],t[i+14]+cam.rake*v,anchor)-v*dx-x0)*sc,H=(t[i+14]-v*dz-z0)*sc;
+   A=(cam.shadowX(t[i],t[i+2]+cam.rake*Y,placement)-Y*dx-x0)*sc,D=(t[i+2]-Y*dz-z0)*sc,
+   E=(cam.shadowX(t[i+6],t[i+8]+cam.rake*y,placement)-y*dx-x0)*sc,F=(t[i+8]-y*dz-z0)*sc,
+   G=(cam.shadowX(t[i+12],t[i+14]+cam.rake*v,placement)-v*dx-x0)*sc,H=(t[i+14]-v*dz-z0)*sc;
   let start=repeat?Math.ceil(-Math.max(A,E,G)/w):idx<0?-1:0;
   let end=repeat?Math.floor(1-Math.min(A,E,G)/w):idx<0?1:0;
   for(let n=start;n<=end;n++){
@@ -227,84 +216,30 @@ function makeShadow(mesh,s,cam,light,quality){
  }
  return {map:B.depth,w,h,x0,z0,sc,dx,dz,repeat}
 }
-// The original solid mode uses different denominators for the local
-// projection and the repeat offset, so long edges need more samples.
-// Adjacent triangles bisect shared edges identically. Reuse these cuts
-// across render bands and retain the original normals, material and ID.
-function splitFaces(mesh,cam){
- if(!cam.parallel||!cam.kt||cam.continuous)return null;
- const t=mesh.data,cuts=new Map();
- // Bound subdivision for large imported models with a common edge limit.
- let total=0;
- const depth=p=>p[2]+cam.rake*p[1];
- for(let i=0;i<t.length;i+=stride){
-  const a=t[i+2]+cam.rake*t[i+1],b=t[i+8]+cam.rake*t[i+7],c=t[i+14]+cam.rake*t[i+13];
-  total+=(Math.max(a,b,c)-Math.min(a,b,c))**2
- }
- const step=Math.max(8,Math.sqrt(total/100000));
- const point=(i,u,v)=>[t[i],t[i+1],t[i+2],u,v];
- function split(a,b,c,list){
-  const ab=Math.abs(depth(a)-depth(b)),bc=Math.abs(depth(b)-depth(c)),ca=Math.abs(depth(c)-depth(a));
-  if(Math.max(ab,bc,ca)<=step){list.push([a,b,c]);return}
-  if(bc>ab&&bc>=ca)[a,b,c]=[b,c,a];
-  else if(ca>ab&&ca>bc)[a,b,c]=[c,a,b];
-  const mid=[(a[0]+b[0])/2,(a[1]+b[1])/2,(a[2]+b[2])/2,(a[3]+b[3])/2,(a[4]+b[4])/2];
-  split(a,mid,c,list);split(mid,b,c,list)
- }
- for(let i=0;i<t.length;i+=stride){
-  const a=t[i+2]+cam.rake*t[i+1],b=t[i+8]+cam.rake*t[i+7],c=t[i+14]+cam.rake*t[i+13];
-  if(Math.max(a,b,c)-Math.min(a,b,c)<=step)continue;
-  const list=[];
-  split(point(i,0,0),point(i+6,1,0),point(i+12,0,1),list);
-  cuts.set(i,list)
- }
- return cuts
-}
-function projectMesh(mesh,cam,buf,yOffset=0,xOffset=0,cuts=splitFaces(mesh,cam)){
- let t=mesh.data,{orbit,solo,scale,hor,cs,sn,x0,y0,z0,slant,up,kt,projectionKt,rake,focusY,swing}=cam;
- const w=buf.w,center=cam.center-xOffset;
- let fy=focusY-yOffset;
- let xy=new Float64Array(12);
+function projectMesh(mesh,cam,buf,yOffset=0,xOffset=0){
+ const t=mesh.data,{orbit,solo,scale,hor,cs,sn,x0,y0,z0,slant,up,rake,focusY,swing}=cam;
+ const w=buf.w,center=cam.center-xOffset,fy=focusY-yOffset;
+ const xy=new Float64Array(12),positions=cam.placements(mesh);
  for(let i=0;i<t.length;i+=stride){
   if(solo&&t[i+20]!==cam.object+1)continue;
-  const anchor=cam.continuous?anchorOf(mesh.bounds[t[i+20]-1]):null;
-  const pieces=cuts?.get(i);
-  for(let part=0;part<(pieces?.length||1);part++){
-   const basis=pieces?.[part];
-   for(let corner=0,j=0;corner<3;corner++){
-    const p=basis?basis[corner]:t,u=basis?0:i+corner*6;
-    let x=p[u]-x0,y=p[u+1]-y0,z=p[u+2]-z0;
-    let d=x*sn+z*cs,q=d+rake*y,f=1/Math.max(.5,1+projectionKt*q);
-    if(cam.continuous)x=cam.layoutX(x,q,anchor);
-    xy[j++]=center+((x*cs-z*sn)*hor+q*swing)*f;xy[j++]=fy+scale*(cam.floor(d)*slant-y*up)*f;xy[j++]=q;xy[j++]=f;
+  const placement=positions[t[i+20]-1];
+  for(let u=i,j=0;u<i+18;u+=6){
+   const x=t[u]-x0,y=t[u+1]-y0,z=t[u+2]-z0;
+   const d=x*sn+z*cs,q=d+rake*y,f=cam.inverse(q);
+   const lateral=placement?cam.layoutX(x,q,placement.anchor,placement.weight):x*cs-z*sn;
+   xy[j++]=center+(lateral*hor+q*swing)*f;xy[j++]=fy+scale*(d*slant-y*up)*f;xy[j++]=q;xy[j++]=f;
+  }
+  let a=xy[0],b=xy[1],d=xy[2],k=xy[3],A=xy[4],B=xy[5],D=xy[6],K=xy[7],X=xy[8],Y=xy[9],Z=xy[10],T=xy[11];
+  if(orbit){
+   for(let n=solo?0:-1;n<=(solo?0:1);n++){
+    let dx=n*hor*100*cs,dy=n*scale*slant*100*sn,dz=n*100*sn;
+    triangle(buf,a+dx,b+dy,d+dz,1,A+dx,B+dy,D+dz,1,X+dx,Y+dy,Z+dz,1,i+n+1,false)
    }
-   let a=xy[0],b=xy[1],d=xy[2],k=xy[3],A=xy[4],B=xy[5],D=xy[6],K=xy[7],X=xy[8],Y=xy[9],Z=xy[10],T=xy[11];
-   if(orbit){
-    for(let n=solo?0:-1;n<=(solo?0:1);n++){
-     let dx=n*hor*100*cs,dy=n*scale*slant*100*sn,dz=n*100*sn;
-     triangle(buf,a+dx,b+dy,d+dz,1,A+dx,B+dy,D+dz,1,X+dx,Y+dy,Z+dz,1,i+n+1,false)
-    }
-   }else{
-    if(Math.max(b,B,Y)<0||Math.min(b,B,Y)>=buf.h)continue;
-    let dx=cam.spacing(d),DX=cam.spacing(D),tx=cam.spacing(Z);
-    if(cam.parallel&&!cam.continuous&&mesh.bounds[t[i+20]-1]?.kind==='board'){
-     // The board is continuous. Extend its tiles across each repeat cell
-     // before clipping to that cell, so independent perspective cannot
-     // leave gaps or coplanar overlaps between the wooden bases.
-     for(const shift of [-100,0,100]){
-      const aa=a+shift*hor*k,bb=A+shift*hor*K,cc=X+shift*hor*T;
-      let start=Math.ceil(Math.min(-aa/dx,-bb/DX,-cc/tx))-1;
-      let end=Math.floor(Math.max((w-aa)/dx,(w-bb)/DX,(w-cc)/tx))+1;
-      for(let n=start;n<=end;n++){
-       const clip={center,period:hor*100,kt,projectionKt,swing,n};
-       triangle(buf,aa+n*dx,b,d,k,bb+n*DX,B,D,K,cc+n*tx,Y,Z,T,i,false,basis,clip)
-      }
-     }
-    }else{
-     let start=Math.ceil(Math.min(-a/dx,-A/DX,-X/tx)),end=Math.floor(Math.max((w-a)/dx,(w-A)/DX,(w-X)/tx));
-     for(let n=start;n<=end;n++)triangle(buf,a+n*dx,b,d,k,A+n*DX,B,D,K,X+n*tx,Y,Z,T,i,false,basis)
-    }
-   }
+  }else{
+   if(Math.max(b,B,Y)<0||Math.min(b,B,Y)>=buf.h)continue;
+   const dx=cam.spacing(d),DX=cam.spacing(D),tx=cam.spacing(Z);
+   const start=Math.ceil(Math.min(-a/dx,-A/DX,-X/tx)),end=Math.floor(Math.max((w-a)/dx,(w-A)/DX,(w-X)/tx));
+   for(let n=start;n<=end;n++)triangle(buf,a+n*dx,b,d,k,A+n*DX,B,D,K,X+n*tx,Y,Z,T,i,false)
   }
  }
 }
@@ -351,7 +286,8 @@ for(let i=0;i<encoded.length;i++){
 }
 function aoStep(cam){return clamp(Math.round(cam.scale*1.12),1,9)}
 function shade(buf,scene,cam,mesh,light,sh,opts,output,hit,x0,y0,first,last,region){
- const {depth,id,u,v,w,pattern,plane}=buf,t=mesh.data,{hor,kt,center,scale,slant,up,rake,cs,sn,orbit}=cam;
+ const {depth,id,u,v,w,pattern,plane}=buf,t=mesh.data,{hor,center,scale,slant,up,rake,cs,sn,orbit}=cam;
+ const positions=cam.placements(mesh);
  const rough=!!opts.fast,depthOnly=opts.view==='depth',samples=pattern.length;
  let step=aoStep(cam),sky=rgb(scene.sky[1]),haze=scene.haze/100,enableFog=!orbit&&haze>.001;
  let lx=light.x,ly=light.y,lz=light.z;
@@ -362,18 +298,16 @@ function shade(buf,scene,cam,mesh,light,sh,opts,output,hit,x0,y0,first,last,regi
    const a=(u[index]+u[pair])*.5,b=(v[index]+v[pair])*.5,c=1-a-b;
    let x=t[i]*c+t[i+6]*a+t[i+12]*b+n*100,y=t[i+1]*c+t[i+7]*a+t[i+13]*b,z=t[i+2]*c+t[i+8]*a+t[i+14]*b;
    // Differentiate the same vertical map for the reflection ray.
-   const p=cam.rise*z;
-   const slope=cam.rise?slant*(p<.5?2/((1-p)*(1-p))-1:2+4*p):slant;
-   const ky=cam.continuous?cam.projectionKt:kt;
-   const vy=(slope-ky*(Y-cam.focusY)/scale)/(up+slope*rake),vz=1-rake*vy;
+   const slope=q<cam.limit?cam.projectionKt:0;
+   const vy=(slant-slope*(Y-cam.focusY)/scale)/(up+slant*rake),vz=1-rake*vy;
    let nx=t[i+3]*c+t[i+9]*a+t[i+15]*b,ny=t[i+4]*c+t[i+10]*a+t[i+16]*b,nz=t[i+5]*c+t[i+11]*a+t[i+17]*b;
-   let vx=((X-center)*cam.projectionKt-cam.swing)/hor;
-   const anchor=cam.continuous?anchorOf(mesh.bounds[t[i+20]-1]):null;
-   if(cam.continuous){
-    // Differentiate layoutX at fixed screen X for the reflection ray.
-    const grid=cam.grid(q);
-    const dx=(vx+(X-center)*cam.taper/hor)/grid;
-    vx=anchor==null?dx/grid:dx/cam.fit-cam.taper*(x-anchor)/grid
+   let vx=((X-center)*slope-cam.swing)/hor;
+   const placement=positions[t[i+20]-1];
+   if(placement){
+    const g=cam.grid(q),{anchor,weight}=placement,stretch=g+(cam.fit-g)*weight;
+    const centerX=((X-center)/cam.inverse(q)-q*cam.swing)/hor;
+    const axis=(centerX-(x-anchor)*weight*cam.fit)/g;
+    vx=(vx+(q<cam.limit?cam.taper*axis:0))/stretch
    }
    let ex=vx*cs+vz*sn,ey=vy,ez=vz*cs-vx*sn;
    let f=1/Math.sqrt(ex*ex+ey*ey+ez*ez);ex*=f;ey*=f;ez*=f;
@@ -381,7 +315,7 @@ function shade(buf,scene,cam,mesh,light,sh,opts,output,hit,x0,y0,first,last,regi
    nx*=nf;ny*=nf;nz*=nf;
    let col=t[i+18],m=t[i+19],r=col>>16,g=col>>8&255,bl=col&255;
    let dot=nx*lx+ny*ly+nz*lz,ndv=Math.max(0,nx*ex+ny*ey+nz*ez);
-   let shadow=sh&&dot>0?getShadow(sh,cam.shadowX(x,q,anchor),y,z,dot):0;
+   let shadow=sh&&dot>0?getShadow(sh,cam.shadowX(x,q,placement),y,z,dot):0;
    let sun=Math.sqrt(Math.max(.001,dot))*(1-shadow*.955);
    let ao=rough?1:ambient(buf,index,column,row,depth[index],step);
    let tex=1;
@@ -531,12 +465,11 @@ function* bands(scene,options={}){
  const x0=Math.max(0,left-pad),bw=Math.min(width,left+w+pad)-x0;
  const band=Math.min(h,Math.max(32,Math.floor(2000000/(bw*samples))));
  const buffer=blank(bw,Math.min(height,band+2*pad),false,samples);
- const cuts=splitFaces(mesh,cam);
  for(let y=top;y<top+h;y+=band){
   const start=Math.max(0,y-pad),stop=Math.min(y+band,top+h);
   buffer.h=Math.min(height,stop+pad)-start;
   if(y!==top){buffer.depth.fill(-1e7);buffer.id.fill(-1)}
-  projectMesh(mesh,cam,buffer,start,x0,cuts);
+  projectMesh(mesh,cam,buffer,start,x0);
   shade(buffer,scene,cam,mesh,light,sh,opt,pixels,ids,x0,start,y-start,stop-start,region);
   if(opt.capture)opt.capture(buffer,mesh,cam);
   if(stop<top+h)yield (stop-top)/h
