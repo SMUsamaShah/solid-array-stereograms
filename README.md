@@ -22,3 +22,12 @@ Open `http://localhost:8000/` in a browser. The studio uses a Web Worker for ren
 - `previews/` contains the bundled scene and model previews.
 
 The bundled fonts are covered by the license in `OFL.txt`.
+
+## Original source history
+
+The original Parallax Git commits are included in this branch. The original
+project kept its browser files in `dist/`. The current root contains those
+same files, and the restored tests under `tests/` reference the root files.
+The original file layout remains available in the historical commits.
+
+The preview and render scripts use the optional Node.js package `sharp`.
