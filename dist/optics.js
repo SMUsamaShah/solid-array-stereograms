@@ -10,11 +10,20 @@ function union(bounds){
  if(!Number.isFinite(lo[0]))return {lo:[-50,0,-50],hi:[50,100,50]};
  return {lo,hi}
 }
+// At a virtual distance t behind the screen (in viewing distances),
+// similar triangles give t/(1+t) eye spacings. Set the far plane at t=2
+// and advance by the selected depth. Fit the ratio of the end separations
+// with the same signed perspective equation as the crossed view.
+function parallelRange(percent){
+ const t=2-percent/100,far=2/3,near=t/(1+t);
+ return (far-near)/(far+near)
+}
 function camera(s,{width:w,height:h,view='stereo',swing=0,azimuth=32,altitude=28,zoom=1,focus=-1,panX=0,panY=0},bounds=[]){
  let orbit=view==='orbit', solo=orbit&&focus>=0&&!!bounds[focus];
+ const parallel=!orbit&&s.viewing==='parallel';
  let x0=0,y0=0,z0=0,scale,hor,kt,focusY,span=s.span;
  let pitch=rad*(orbit?altitude:s.elev),slant=Math.sin(pitch),up=Math.cos(pitch),yaw=rad*(orbit?azimuth:0),cs=Math.cos(yaw),sn=Math.sin(yaw);
- let range=s.range/(200-s.range),Fx=w/1800,center=w*.5;
+ let range=parallel?parallelRange(s.range):s.range/(200-s.range),Fx=w/1800,center=w*.5;
  let rake=orbit?slant/Math.max(.02,up):(s.key==='chess'?.29:.115);
  if(orbit){
   let b=solo?bounds[focus]:union(bounds);
@@ -24,25 +33,43 @@ function camera(s,{width:w,height:h,view='stereo',swing=0,azimuth=32,altitude=28
   scale=zoom*Math.min(w*.94/Math.max(1,footprint),h*.92/Math.max(dy+.33*footprint,footprint*.63,1));
   hor=scale;kt=0;focusY=h*.5+panY*h;center+=panX*w;
  }else{
-  kt=-2*range/span;
-  scale=s.scale*.01*Fx;
-  hor=s.pitch*(1-range)*Fx/100;focusY=s.base*Fx;
+  // Reverse the disparity gradient for all surfaces together. In parallel
+  // the repeat controls both axes, so changing it keeps solids in proportion.
+  kt=(parallel?2:-2)*range/span;
+  hor=s.pitch*(parallel?1:1-range)*Fx/100;
+  scale=parallel?hor*s.scale/(S.scenes.find(p=>p.key===s.key)?.scale||s.scale):s.scale*.01*Fx;
+  focusY=s.base*Fx
  }
+ // Ground rows retain forward perspective in the vertical direction.
+ // At y=0 this gives z sin(pitch)/(1-k z), while adjacent repetitions
+ // are separated by 100 hor/(1+k z). Elevation shares the lateral scale.
+ const rise=parallel?kt:0;
+ function floor(z){return rise?z*(1+rise*z)/Math.max(.5,1-rise*z):z}
  function spacing(q){return hor*100/Math.max(.5,1+kt*q)}
  function project(X,Y,Z,cycle=0){
   let x=X-x0,y=Y-y0,z=Z-z0,u=x*cs-z*sn,d=z*cs+x*sn,q=d+rake*y;
   let inv=1/Math.max(.5,1+q*kt);
-  return [center+(hor*(u+cycle*100)+swing*q*Fx*.36)*inv,focusY+scale*(d*slant-y*up)*inv,q,inv]
+  return [center+(hor*(u+cycle*100)+swing*q*Fx*.36)*inv,focusY+scale*(floor(d)*slant-y*up)*inv,q,inv]
  }
  function ground(u,v,y){
   // Invert the projection at the elevation of a dragged model.
   v-=focusY;
-  const z=(v*(1+kt*rake*y)+scale*up*y)/Math.max(.02,scale*slant-v*kt);
+  let z=(v*(1+kt*rake*y)+scale*up*y)/Math.max(.02,scale*slant-v*kt);
+  if(rise){
+   // Invert the monotonic camera curve at the editor's 1-unit resolution.
+   let lo=-420,hi=420;
+   while(lo<hi){
+    const mid=Math.floor((lo+hi)/2),p=mid+.5;
+    if(scale*(floor(p)*slant-y*up)<v*Math.max(.5,1+kt*(p+rake*y)))lo=mid+1;
+    else hi=mid
+   }
+   z=lo
+  }
   const Z=clamp(Math.round(z),-420,420),q=Z+rake*y;
   return [(u-center-swing*.36*Fx*q/Math.max(.5,1+kt*q))*100/spacing(q),Z]
  }
  return {w,h,orbit,solo,x0,y0,z0,scale,hor,kt,focusY,center,slant,up,cs,sn,rake,swing:swing*.36*Fx,project,
-         spacing,ground}
+         spacing,ground,rise,floor}
 }
 function salt(x,z){
  let n=(Math.imul(x,1597334677)^Math.imul(z,3812015801))>>>0;
@@ -104,7 +131,7 @@ function blank(w,h,shadow=false,samples=1){
 }
 // Constant-increment barycentric plane equations. Q is the z test;
 // attribute weights are perspective corrected before interpolation.
-function triangle(B,x0,y0,z0,k0,x1,y1,z1,k1,x2,y2,z2,k2,face,shadow){
+function triangle(B,x0,y0,z0,k0,x1,y1,z1,k1,x2,y2,z2,k2,face,shadow,basis){
  const {w,h,pattern,plane}=B;
  const xmin=Math.min(x0,x1,x2),xmax=Math.max(x0,x1,x2);
  const ymin=Math.min(y0,y1,y2),ymax=Math.max(y0,y1,y2);
@@ -130,7 +157,15 @@ function triangle(B,x0,y0,z0,k0,x1,y1,z1,k1,x2,y2,z2,k2,face,shadow){
     let z=z0+fu*dz1+fv*dz2;
     if(z<=B.depth[i])continue;
     B.depth[i]=z;
-    if(!shadow){B.u[i]=fu;B.v[i]=fv;B.id[i]=face}
+    if(!shadow){
+     if(basis){
+      // Retain the original triangle's barycentrics for surface shading.
+      const fw=1-fu-fv;
+      B.u[i]=fw*basis[0][3]+fu*basis[1][3]+fv*basis[2][3];
+      B.v[i]=fw*basis[0][4]+fu*basis[1][4]+fv*basis[2][4]
+     }else{B.u[i]=fu;B.v[i]=fv}
+     B.id[i]=face
+    }
    }
   }
  }
@@ -165,29 +200,65 @@ function makeShadow(mesh,s,cam,light,quality){
  }
  return {map:B.depth,w,h,x0,z0,sc,dx,dz,repeat}
 }
-function projectMesh(mesh,cam,buf,yOffset=0,xOffset=0){
+// Long faces need intermediate samples of the vertical projection.
+// Adjacent triangles bisect shared edges identically. Reuse these cuts
+// across render bands and retain the original normals, material and ID.
+function splitFaces(mesh,cam){
+ if(!cam.rise)return null;
+ const t=mesh.data,cuts=new Map();
+ // Bound subdivision for large imported models with a common edge limit.
+ let total=0;
+ for(let i=0;i<t.length;i+=stride){
+  const a=t[i+2],b=t[i+8],c=t[i+14];
+  total+=(Math.max(a,b,c)-Math.min(a,b,c))**2
+ }
+ const step=Math.max(4,Math.sqrt(.18/(cam.scale*cam.slant*cam.rise)),Math.sqrt(total/100000));
+ const point=(i,u,v)=>[t[i],t[i+1],t[i+2],u,v];
+ function split(a,b,c,list){
+  const ab=Math.abs(a[2]-b[2]),bc=Math.abs(b[2]-c[2]),ca=Math.abs(c[2]-a[2]);
+  if(Math.max(ab,bc,ca)<=step){list.push([a,b,c]);return}
+  if(bc>ab&&bc>=ca)[a,b,c]=[b,c,a];
+  else if(ca>ab&&ca>bc)[a,b,c]=[c,a,b];
+  const mid=[(a[0]+b[0])/2,(a[1]+b[1])/2,(a[2]+b[2])/2,(a[3]+b[3])/2,(a[4]+b[4])/2];
+  split(a,mid,c,list);split(mid,b,c,list)
+ }
+ for(let i=0;i<t.length;i+=stride){
+  const a=t[i+2],b=t[i+8],c=t[i+14];
+  if(Math.max(a,b,c)-Math.min(a,b,c)<=step)continue;
+  const list=[];
+  split(point(i,0,0),point(i+6,1,0),point(i+12,0,1),list);
+  cuts.set(i,list)
+ }
+ return cuts
+}
+function projectMesh(mesh,cam,buf,yOffset=0,xOffset=0,cuts=splitFaces(mesh,cam)){
  let t=mesh.data,{orbit,solo,scale,hor,cs,sn,x0,y0,z0,slant,up,kt,rake,focusY,swing}=cam;
  const w=buf.w,center=cam.center-xOffset;
  let fy=focusY-yOffset;
- let xy=new Float64Array(12),j;
+ let xy=new Float64Array(12);
  for(let i=0;i<t.length;i+=stride){
   if(solo&&t[i+20]!==cam.object+1)continue;
-  for(let u=i,j=0;u<i+18;u+=6){
-   let x=t[u]-x0,y=t[u+1]-y0,z=t[u+2]-z0;
-   let d=x*sn+z*cs,q=d+rake*y,f=1/Math.max(.5,1+kt*q);
-   xy[j++]=center+((x*cs-z*sn)*hor+q*swing)*f;xy[j++]=fy+scale*(d*slant-y*up)*f;xy[j++]=q;xy[j++]=f;
-  }
-  let a=xy[0],b=xy[1],d=xy[2],k=xy[3],A=xy[4],B=xy[5],D=xy[6],K=xy[7],X=xy[8],Y=xy[9],Z=xy[10],T=xy[11];
-  if(orbit){
-   for(let n=solo?0:-1;n<=(solo?0:1);n++){
-    let dx=n*hor*100*cs,dy=n*scale*slant*100*sn,dz=n*100*sn;
-    triangle(buf,a+dx,b+dy,d+dz,1,A+dx,B+dy,D+dz,1,X+dx,Y+dy,Z+dz,1,i+n+1,false)
+  const pieces=cuts?.get(i);
+  for(let part=0;part<(pieces?.length||1);part++){
+   const basis=pieces?.[part];
+   for(let corner=0,j=0;corner<3;corner++){
+    const p=basis?basis[corner]:t,u=basis?0:i+corner*6;
+    let x=p[u]-x0,y=p[u+1]-y0,z=p[u+2]-z0;
+    let d=x*sn+z*cs,q=d+rake*y,f=1/Math.max(.5,1+kt*q);
+    xy[j++]=center+((x*cs-z*sn)*hor+q*swing)*f;xy[j++]=fy+scale*(cam.floor(d)*slant-y*up)*f;xy[j++]=q;xy[j++]=f;
    }
-  }else{
-   if(Math.max(b,B,Y)<0||Math.min(b,B,Y)>=buf.h)continue;
-   let dx=k*hor*100,DX=K*hor*100,tx=T*hor*100;
-   let start=Math.ceil(Math.min(-a/dx,-A/DX,-X/tx)),end=Math.floor(Math.max((w-a)/dx,(w-A)/DX,(w-X)/tx));
-   for(let n=start;n<=end;n++)triangle(buf,a+n*dx,b,d,k,A+n*DX,B,D,K,X+n*tx,Y,Z,T,i,false)
+   let a=xy[0],b=xy[1],d=xy[2],k=xy[3],A=xy[4],B=xy[5],D=xy[6],K=xy[7],X=xy[8],Y=xy[9],Z=xy[10],T=xy[11];
+   if(orbit){
+    for(let n=solo?0:-1;n<=(solo?0:1);n++){
+     let dx=n*hor*100*cs,dy=n*scale*slant*100*sn,dz=n*100*sn;
+     triangle(buf,a+dx,b+dy,d+dz,1,A+dx,B+dy,D+dz,1,X+dx,Y+dy,Z+dz,1,i+n+1,false)
+    }
+   }else{
+    if(Math.max(b,B,Y)<0||Math.min(b,B,Y)>=buf.h)continue;
+    let dx=k*hor*100,DX=K*hor*100,tx=T*hor*100;
+    let start=Math.ceil(Math.min(-a/dx,-A/DX,-X/tx)),end=Math.floor(Math.max((w-a)/dx,(w-A)/DX,(w-X)/tx));
+    for(let n=start;n<=end;n++)triangle(buf,a+n*dx,b,d,k,A+n*DX,B,D,K,X+n*tx,Y,Z,T,i,false,basis)
+   }
   }
  }
 }
@@ -242,9 +313,12 @@ function shade(buf,scene,cam,mesh,light,sh,opts,output,hit,x0,y0,first,last,regi
    let i=id[index],n=0;if(orbit){n=i%stride-1;i-=n+1}
    const q=(depth[index]+depth[pair])*.5;
    if(depthOnly){const value=clamp(Math.round(134+q*232/scene.span),9,255);return 0xff000000|value*65793}
-   const vy=(slant-kt*(Y-cam.focusY)/scale)/(up+slant*rake),vz=1-rake*vy;
    const a=(u[index]+u[pair])*.5,b=(v[index]+v[pair])*.5,c=1-a-b;
    let x=t[i]*c+t[i+6]*a+t[i+12]*b+n*100,y=t[i+1]*c+t[i+7]*a+t[i+13]*b,z=t[i+2]*c+t[i+8]*a+t[i+14]*b;
+   // Differentiate the same vertical map for the reflection ray.
+   const p=cam.rise*z;
+   const slope=cam.rise?slant*(p<.5?2/((1-p)*(1-p))-1:2+4*p):slant;
+   const vy=(slope-kt*(Y-cam.focusY)/scale)/(up+slope*rake),vz=1-rake*vy;
    let nx=t[i+3]*c+t[i+9]*a+t[i+15]*b,ny=t[i+4]*c+t[i+10]*a+t[i+16]*b,nz=t[i+5]*c+t[i+11]*a+t[i+17]*b;
    let vx=((X-center)*kt-cam.swing)/hor;
    let ex=vx*cs+vz*sn,ey=vy,ez=vz*cs-vx*sn;
@@ -356,11 +430,12 @@ function* bands(scene,options={}){
  const x0=Math.max(0,left-pad),bw=Math.min(width,left+w+pad)-x0;
  const band=Math.min(h,Math.max(32,Math.floor(2000000/(bw*samples))));
  const buffer=blank(bw,Math.min(height,band+2*pad),false,samples);
+ const cuts=splitFaces(mesh,cam);
  for(let y=top;y<top+h;y+=band){
   const start=Math.max(0,y-pad),stop=Math.min(y+band,top+h);
   buffer.h=Math.min(height,stop+pad)-start;
   if(y!==top){buffer.depth.fill(-1e7);buffer.id.fill(-1)}
-  projectMesh(mesh,cam,buffer,start,x0);
+  projectMesh(mesh,cam,buffer,start,x0,cuts);
   shade(buffer,scene,cam,mesh,light,sh,opt,pixels,ids,x0,start,y-start,stop-start,region);
   if(opt.capture)opt.capture(buffer,mesh,cam);
   if(stop<top+h)yield (stop-top)/h

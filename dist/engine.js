@@ -21,7 +21,7 @@ const presets=[
  layers:[['clouds',2,65,37,190],['snow',10,270,-10,363],['sea',24,555,0,550],['island',25,366,15,256],['balloon',47,82,-8,262],['viaduct',68,639,-5,267],['pine',85,827,14,277],['garden',94,960,0,167]]},
  {title:'New scene',desc:'Start with an empty sky',sky:['#347fb9','#d6ebef'],pitch:320,range:26,layers:[]}
 ];
-const fresh=i=>({...presets[i],sky:[...presets[i].sky],layers:presets[i].layers.map(a=>newLayer(...a))});
+const fresh=(i,viewing='cross')=>({...presets[i],viewing,sky:[...presets[i].sky],layers:presets[i].layers.map(a=>newLayer(...a))});
 const rasterCache=new Map(),images=new Map();
 function loadImage(url){
  if(!url||images.has(url))return Promise.resolve();
@@ -102,7 +102,11 @@ function buildTile(l,res=1){
  if(res===1)rasterCache.set(key,tile);
  return tile
 }
-function separation(s,z){return s.pitch*(1-s.range*.01*(1-z/100))}
+// Use the same end separation ratio as the solid camera for parallel viewing.
+function separation(s,z){
+ if(s.viewing==='parallel')return s.pitch*(1-s.range/(600-2*s.range)*z/100);
+ return s.pitch*(1-s.range*.01*(1-z/100))
+}
 function drawGuides(ctx,s,w,displayWidth=w){
  let x=w/2,d=separation(s,6)*w/W/2,b=w*Math.max(1/300,2.35/displayWidth);
  ctx.save();
@@ -118,8 +122,10 @@ function render(s,canvas,{width=1800,mode='stereo',angle=0,guides=false,hit=fals
  let c=canvas.getContext('2d',{willReadFrequently:true}),g=c.createLinearGradient(0,0,0,h*(s.layers.some(l=>['town','terrace'].includes(l.kind))?.49:.85));
  g.addColorStop(0,s.sky[0]);g.addColorStop(1,s.sky[1]);c.fillStyle=g;c.fillRect(0,0,w,h);
  const pic=c.getImageData(0,0,w,h),pack=new Uint32Array(pic.data.buffer),buf=new Float32Array(w*h).fill(-1),ids=hit?new Uint16Array(w*h):null;
- const pitch=s.pitch*sc,gain=pitch*s.range/10000,far=pitch*(1-s.range/100);
- let count=Math.ceil((w*.5+sc*38)/(pitch*(1-s.range/100)))+2;
+ const pitch=s.pitch*sc,parallel=s.viewing==='parallel';
+ const gain=parallel?-pitch*s.range/(600-2*s.range)/100:pitch*s.range/10000;
+ const far=parallel?pitch:pitch*(1-s.range/100),minPitch=Math.min(far,far+gain*100);
+ let count=Math.ceil((w*.5+sc*38)/minPitch)+2;
  let ordered=s.layers.map((l,i)=>[l,i]).filter(([l])=>!l.hidden).sort((a,b)=>a[0].z-b[0].z);
  for(let [l,index] of ordered){
   let tile=buildTile(l,quality),{w:m,h:rows,ink,relief,delta}=tile;
@@ -133,7 +139,7 @@ function render(s,canvas,{width=1800,mode='stereo',angle=0,guides=false,hit=fals
     zz[i]=z;step[i]=far+gain*z;left[i]=w*.5+(offset+i/m)*step[i]+angle*sc*z*.32
    }
    for(let n=-count;n<=count;n++){
-    if(n!==0&&Math.abs(n+offset+.5)>(w*.5+sc*38)/(pitch*(1-s.range/100))+.5)continue;
+    if(n!==0&&Math.abs(n+offset+.5)>(w*.5+sc*38)/minPitch+.5)continue;
     let x0=left[0]+n*step[0],a=Math.round(x0);
     for(let i=0;i<m;i++){
      let x1=left[i+1]+n*step[i+1],b=Math.round(x1);

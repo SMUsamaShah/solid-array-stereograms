@@ -491,7 +491,7 @@ const Solids=(()=>{
   return {data:g.data.subarray(0,g.end),bounds}
  }
  const scenes=[
-  {title:'Paris Courtyards',key:'paris',description:'Open ironwork, the Seine and a connected palace',base:710,scale:291,pitch:332,range:33,span:682,elev:25,sky:['#3986bf','#ffe8bf'],light:46,haze:56,focus:'eiffel',objects:[
+  {title:'Paris Courtyards',key:'paris',description:'Open ironwork, the Seine and a connected palace',base:710,parallelFrame:{base:607,elev:21},scale:291,pitch:332,range:33,span:682,elev:25,sky:['#3986bf','#ffe8bf'],light:46,haze:56,focus:'eiffel',objects:[
    ['ground',0,70,100,0,'#d5c4a8','Limestone plaza',0,100,100,710],
    ['city',-21,-249,100,0,'#e2d3c0','City skyline',0,100,99],
    ['city',14,-183,100,0,'#edceb7','Townhouses',0,100,95],
@@ -509,23 +509,37 @@ const Solids=(()=>{
    ['court',0,351,100,0,'#8eac43','Front lawns',0,100,100,121],
    ['trees',2,384,100,0,'#467735','Garden walk',0,100,122,100]
   ]},
-  {title:'The Grandmasters',key:'chess',description:'Turned ivory, carved obsidian and a marble board',base:631,scale:287,pitch:335,range:34,span:467,elev:33,sky:['#101928','#355465'],light:31,haze:0,focus:'rook',objects:[
+  {title:'The Grandmasters',key:'chess',description:'Turned ivory, carved obsidian and a marble board',base:631,parallelFrame:{base:644,elev:25},scale:287,pitch:335,range:34,span:467,elev:33,sky:['#101928','#355465'],light:31,haze:0,focus:'rook',objects:[
    ['board',0,0,100,0,'#194c49','Marble chessboard'],
    ['king',-24,-125,93,-11,'#f2d6a4','Ivory kings'],
    ['knight',25,-25,90,-25,'#25354b','Midnight knights'],
    ['rook',-24,75,97,12,'#f8dfb8','Ivory rooks'],
    ['pawn',25,175,91,0,'#223448','Obsidian pawns']
   ]},
-  {title:'Garden of Arches',key:'cloister',description:'A vaulted arcade, polished sphere and a walled garden',base:740,scale:287,pitch:357,range:35,span:450,elev:28,sky:['#488dc1','#ffe3ac'],light:27,haze:28,focus:'arch',objects:[
+  {title:'Garden of Arches',key:'cloister',description:'A vaulted arcade, polished sphere and a walled garden',base:740,parallelFrame:{base:679,elev:22},scale:287,pitch:357,range:35,span:450,elev:28,sky:['#488dc1','#ffe3ac'],light:27,haze:28,focus:'arch',objects:[
    ['ground',0,58,100,0,'#dbc8ab','Mosaic',0,100,100,548],['trees',2,-183,100,0,'#496329','Rear grove',0,100,310,160],['pavilion',0,-152,127],['palace',1,-104,100],['trees',0,-84,100],['court',0,-20,100],['pillar',49,-43,97],['arch',49,60,100],['tree',28,81,118],['trees',4,285,100,0,'#5a7728','Orange grove',0,100,140,100],['ball',-2,120,92,0,'#209588'],['stairs',0,231,100,0,'#e1c495','Stone steps',0,100,60,100]
   ]},
   {title:'New sculpture',key:'empty',description:'A blank 3D scene for models and primitives',base:750,scale:320,pitch:325,range:32,span:460,elev:24,sky:['#1c3147','#71979e'],light:35,haze:0,focus:null,objects:[]}
  ];
- function fresh(i=0){
-  const {title,key,base,scale,pitch,range,span,elev,sky,light,haze,objects}=scenes[i];
-  return {format:'solid-array-1',title,key,base,scale,pitch,range,span,elev,sky:sky.slice(),light,haze,objects:objects.map(a=>part(...a))}
+ // Preserve each method's framing across switches.
+ function setViewing(s,viewing){
+  if(viewing===s.viewing)return;
+  const ref=scenes.find(p=>p.key===s.key);
+  const target=viewing==='parallel'&&ref.parallelFrame?ref.parallelFrame:ref;
+  const frame=s.otherFrame||{
+   pitch:s.pitch,
+   base:clamp(s.base-ref.base+target.base,180,1100),
+   elev:clamp(s.elev-ref.elev+target.elev,6,68)
+  };
+  s.otherFrame={pitch:s.pitch,base:s.base,elev:s.elev};
+  s.pitch=frame.pitch;s.base=frame.base;s.elev=frame.elev;s.viewing=viewing
  }
- return {stride,construct,scenes,fresh,catalog,part,clamp,uid};
+ function fresh(i=0,viewing='cross'){
+  const {title,key,base,scale,pitch,range,span,elev,sky,light,haze,objects}=scenes[i];
+  const s={format:'solid-array-1',title,key,base,scale,pitch,range,span,elev,sky:sky.slice(),light,haze,viewing:'cross',objects:objects.map(a=>part(...a))};
+  setViewing(s,viewing);return s
+ }
+ return {stride,construct,scenes,fresh,setViewing,catalog,part,clamp,uid};
 })();
 if(typeof module!=='undefined')module.exports=Solids;
 

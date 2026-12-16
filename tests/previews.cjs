@@ -9,6 +9,11 @@ async function preview(s,name,opts,w,h,full=false){
   let s=S.fresh(i);
   if(i<3)await preview(s,s.key,{width:1800},1800,1100,true);
   await preview(s,s.key+'-sm',{width:630},360,220);
+  if(i<3){
+   const p=S.fresh(i,'parallel');
+   await preview(p,p.key+'-parallel',{width:1800},1800,1100,true);
+   await preview(p,p.key+'-parallel-sm',{width:630},360,220)
+  }
  }
  for(let key in S.catalog){
   let s=S.fresh(1);s.sky=['#263345','#536374'];s.objects=[S.part(key)];
