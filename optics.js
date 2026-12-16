@@ -18,7 +18,7 @@ function parallelRange(percent){
  const t=2-percent/100,far=2/3,near=t/(1+t);
  return (far-near)/(far+near)
 }
-function camera(s,{width:w,height:h,view='stereo',swing=0,azimuth=32,altitude=28,zoom=1,focus=-1,panX=0,panY=0},bounds=[]){
+function camera(s,{width:w,height:h,view='stereo',swing=0,azimuth=32,altitude=28,zoom=1,focus=-1,panX=0,panY=0,natural=false},bounds=[]){
  let orbit=view==='orbit', solo=orbit&&focus>=0&&!!bounds[focus];
  const parallel=!orbit&&s.viewing==='parallel';
  let x0=0,y0=0,z0=0,scale,hor,kt,focusY,span=s.span;
@@ -46,7 +46,8 @@ function camera(s,{width:w,height:h,view='stereo',swing=0,azimuth=32,altitude=28
  const projectionKt=parallel?-2*(s.range/(200-s.range))/span:kt;
  const rise=0;
  function floor(z){return z}
- function spacing(q){return hor*100/Math.max(.5,1+kt*q)}
+ function stereoGap(q){return hor*100/Math.max(.5,1+kt*q)}
+ function spacing(q){return natural&&parallel?hor*100/Math.max(.5,1+projectionKt*q):stereoGap(q)}
  function project(X,Y,Z,cycle=0){
   let x=X-x0,y=Y-y0,z=Z-z0,u=x*cs-z*sn,d=z*cs+x*sn,q=d+rake*y;
   let inv=1/Math.max(.5,1+projectionKt*q);
@@ -62,8 +63,8 @@ function camera(s,{width:w,height:h,view='stereo',swing=0,azimuth=32,altitude=28
   const worldPeriod=spacing(q)/(hor*f),n=Math.round(raw/worldPeriod);
   return [raw-n*worldPeriod+n*100,Z]
  }
- return {w,h,orbit,solo,x0,y0,z0,scale,hor,kt,projectionKt,parallel,focusY,center,slant,up,cs,sn,rake,swing:swing*.36*Fx,project,
-         spacing,ground,rise,floor}
+ return {w,h,orbit,solo,x0,y0,z0,scale,hor,kt,projectionKt,parallel:parallel&&!natural,focusY,center,slant,up,cs,sn,rake,swing:swing*.36*Fx,project,
+         spacing,stereoGap,ground,rise,floor}
 }
 function salt(x,z){
  let n=(Math.imul(x,1597334677)^Math.imul(z,3812015801))>>>0;
@@ -426,7 +427,99 @@ function shade(buf,scene,cam,mesh,light,sh,opts,output,hit,x0,y0,first,last,regi
   }
  }
 }
+// Encode a cyclopean depth scanline as equal-colour stereo constraints.
+ // Each visible sample links the two screen positions seen by the eyes.
+ // At an occlusion, the nearer surface owns each endpoint.
+function encodeDepthRow(depth,offset,width,gap,span,y,grain,output,outputOffset,work,colorAt){
+ const {left,right,ownerL,ownerR,parent,root,q,sample}=work;
+ ownerL.fill(-1);ownerR.fill(-1);
+ for(let x=0;x<width;x++){
+  const z=depth[offset+x];
+  q[x]=z< -1e6?-span*.45:z;
+  const d=Math.max(1,Math.round(gap(clamp(q[x],-span*.5,span*.5))));
+  const l=x-Math.floor(d*.5),r=l+d;
+  left[x]=l;right[x]=r;parent[x]=x;
+  if(l<0||r>=width)continue;
+  if(ownerL[l]<0||q[x]>q[ownerL[l]])ownerL[l]=x;
+  if(ownerR[r]<0||q[x]>q[ownerR[r]])ownerR[r]=x
+ }
+ for(let x=0;x<width;x++){
+  const l=left[x],r=right[x];
+  if(l>=0&&r<width&&ownerL[l]===x&&ownerR[r]===x)parent[r]=l
+ }
+ for(let x=0;x<width;x++)root[x]=parent[x]===x?x:root[parent[x]];
+ if(colorAt){
+  sample.fill(-1);
+  for(let x=0;x<width;x++){
+   const l=left[x],r=right[x];
+   if(l<0||r>=width||ownerL[l]!==x||ownerR[r]!==x)continue;
+   const g=root[l],old=sample[g];
+   // Use the most central visible surface sample for this colour group.
+   if(old<0||Math.abs(x-width*.5)<Math.abs(old-width*.5))sample[g]=x
+  }
+ }
+ for(let x=0;x<width;x++){
+  const g=root[x],n=salt(Math.floor(g/grain),Math.floor(y/grain));
+  if(colorAt){
+   const col=colorAt(sample[g]<0?g:sample[g]),ink=n<.5?24:231;
+   const r=Math.round(((col>>16)&255)*.72+ink*.28);
+   const v=Math.round(((col>>8)&255)*.72+ink*.28);
+   const b=Math.round((col&255)*.72+ink*.28);
+   output[outputOffset+x]=(0xff000000|(b<<16)|(v<<8)|r)>>>0
+  }else{
+   const c=n<.5?35:225;
+   output[outputOffset+x]=(0xff000000|(c<<16)|(c<<8)|c)>>>0
+  }
+ }
+}
+function depthWork(width){
+ const a=()=>new Int32Array(width);
+ return {left:a(),right:a(),ownerL:a(),ownerR:a(),parent:a(),root:a(),sample:a(),q:new Float64Array(width)}
+}
+function* depthStereo(scene,opt){
+ const width=opt.width||1800,height=opt.height||Math.round(width*11/18);
+ const region=opt.crop||{left:0,top:0,width,height};
+ const {left,top,width:w,height:h}=region;
+ if(left<0||top<0||w<1||h<1||left+w>width||top+h>height)throw Error('Invalid render region');
+ const mesh=opt.mesh||S.construct(scene.objects,opt.fast?1:0);
+ // Rasterize a continuous, naturally projected scene before encoding depth.
+ const cam=camera(scene,{...opt,width,height,natural:true},mesh.bounds);
+ const pixels=new Uint32Array(w*h),ids=opt.hit?new Uint16Array(w*h):null;
+ const grain=Math.max(1,Math.round(width/600)),work=depthWork(width);
+ const line=new Uint32Array(width),sky0=rgb(scene.sky[0]),sky1=rgb(scene.sky[1]);
+ const light=sunlight(scene),t=mesh.data;
+ const band=Math.min(h,Math.max(1,Math.floor(1500000/width)));
+ const buf=blank(width,band);
+ for(let row=0;row<h;row+=band){
+  const count=Math.min(band,h-row),y=top+row;
+  buf.h=count;buf.depth.fill(-1e7);buf.id.fill(-1);
+  projectMesh(mesh,cam,buf,y,0,null);
+  for(let j=0;j<count;j++){
+   const offset=j*width;
+   const v=Math.min(1,(y+j)/height/.85);
+   const sky=(Math.round(lerp(sky0[0],sky1[0],v))<<16)|(Math.round(lerp(sky0[1],sky1[1],v))<<8)|Math.round(lerp(sky0[2],sky1[2],v));
+   const colorAt=x=>{
+    const face=buf.id[offset+x];if(face<0)return sky;
+    const col=t[face+18],nx=t[face+3],ny=t[face+4],nz=t[face+5];
+    const shade=.53+.26*Math.max(0,nx*light.x+ny*light.y+nz*light.z)+.12*Math.max(0,ny);
+    return (Math.round(((col>>16)&255)*shade)<<16)|(Math.round(((col>>8)&255)*shade)<<8)|Math.round((col&255)*shade)
+   };
+   encodeDepthRow(buf.depth,offset,width,cam.stereoGap,scene.span,y+j,grain,line,0,work,colorAt);
+   pixels.set(line.subarray(left,left+w),(row+j)*w);
+   if(ids)for(let x=0;x<w;x++){
+    const face=buf.id[offset+left+x];
+    if(face>=0)ids[(row+j)*w+x]=mesh.data[face+20]
+   }
+  }
+  if(row+count<h)yield (row+count)/h
+ }
+ return {rgba:new Uint8ClampedArray(pixels.buffer),w,h,ids,samples:1,triangles:mesh.data.length/stride}
+}
 function* bands(scene,options={}){
+ if(options.encoding==='depth'&&scene.viewing==='parallel'){
+  if(!options.view||options.view==='stereo')return yield* depthStereo(scene,options);
+  if(options.view==='depth')options={...options,natural:true}
+ }
  // Use full-film coordinates for the camera, lighting and sky. Only the
  // raster buffer is cropped, keeping adjacent zoom views in registration.
  const width=options.width||1800,height=options.height||Math.round(width*11/18);
@@ -466,7 +559,7 @@ function render(scene,options={}){
 function period(s,Z=0,Y=0){
  let cam=camera(s,{width:1800,height:1100});return cam.project(100,Y,Z)[0]-cam.project(0,Y,Z)[0]
 }
-return {render,bands,camera,period,projectMesh,blank};
+return {render,bands,camera,period,projectMesh,blank,encodeDepthRow,depthWork};
 })(typeof Solids==='undefined'?require('./mesh.js'):Solids);
 if(typeof module!=='undefined')module.exports=Optics;
 

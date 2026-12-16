@@ -31,3 +31,17 @@ same files, and the restored tests under `tests/` reference the root files.
 The original file layout remains available in the historical commits.
 
 The preview and render scripts use the optional Node.js package `sharp`.
+
+## Experimental parallel depth texture
+
+Choose **Parallel · depth texture (experimental)** under Viewing method.
+This mode projects a continuous scene, then encodes its depth with coloured
+stereo texture. Look through the image to fuse it. The coloured texture is
+part of the experiment, so it looks different from **Parallel · solid**.
+The solid and cross-eyed modes remain available for comparison.
+
+The example files show the [continuous reference](examples/chess-continuous-reference.png)
+and the [encoded chess stereogram](examples/chess-depth-texture.png) at maximum depth.
+The reference is an ordinary perspective image, not a stereogram.
+
+Run the depth encoding checks with `node tests/depth-stereo.cjs`.

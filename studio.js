@@ -81,7 +81,7 @@ class Channel{
  constructor(){
   this.worker=null;this.task=null;this.waiting=null;this.rev=-1;
   try{
-   this.worker=new Worker('render-worker.js?v=13');
+   this.worker=new Worker('render-worker.js?v=14');
    this.worker.onmessage=e=>this.complete(e.data);
    this.worker.onerror=e=>{
     e.preventDefault();this.worker?.terminate();this.worker=null;
@@ -171,7 +171,7 @@ function motion(token){
  fill(0)
 }
 function viewOptions(quick){
- return {width:quick?(mode==='orbit'?774:756):1800,view:mode,hit:mode!=='wiggle',fast:quick,
+ return {width:quick?(mode==='orbit'?774:756):1800,view:mode,encoding:scene.encoding,hit:mode!=='wiggle',fast:quick,
   ...orbit,focus:mode==='orbit'&&isolated?scene.objects.indexOf(current()):-1}
 }
 // During a pan the previous tile travels with the sheet. Once motion
@@ -279,9 +279,12 @@ function bindSliders(sel,obj,preview,finish){
 }
 function controls(){
  $('projectName').textContent=scene.title;
- $('viewing').value=scene.viewing;
+ $('viewing').value=scene.viewing==='parallel'&&scene.encoding==='depth'?'depth':scene.viewing;
  $('viewing').onchange=()=>{
-  Solids.setViewing(scene,$('viewing').value);
+  const choice=$('viewing').value;
+  Solids.setViewing(scene,choice==='cross'?'cross':'parallel');
+  scene.encoding=choice==='depth'?'depth':'solid';
+  $('starter').hidden=true;
   commit();controls();update()
  };
  $('pitch').innerHTML=slider('pitch','Repeat width',165,455,scene.pitch,' px');
@@ -351,10 +354,10 @@ function activate(s){
  scene=s;selected=scene.objects.find(o=>o.kind===scenes.find(p=>p.key===scene.key)?.focus)?.id||scene.objects.at(-1)?.id||null;
  zoom=1;panX=0;panY=0;mode='stereo';lastRender=null;
 }
-const preview=(key,viewing,small=false)=>'previews/'+key+(viewing==='parallel'&&key!=='empty'?'-parallel':'')+(small?'-sm':'')+'.webp?v=13';
+const preview=(key,viewing,small=false)=>'previews/'+key+(viewing==='parallel'&&key!=='empty'?'-parallel':'')+(small?'-sm':'')+'.webp?v=14';
 function chooseScene(i){
- activate(fresh(i,scene.viewing));modal.close();commit();
- $('starter').hidden=scene.key==='empty';
+ const encoding=scene.encoding;activate(fresh(i,scene.viewing));scene.encoding=encoding;modal.close();commit();
+ $('starter').hidden=scene.key==='empty'||scene.encoding==='depth';
  if(!$('starter').hidden){$('starter').src=preview(scene.key,scene.viewing);$('starter').alt=scene.title}
  refresh(!$('starter').hidden);
  if(innerWidth<=860)window.scrollTo({top:0,behavior:'smooth'})
@@ -581,9 +584,10 @@ $('files').onclick=()=>{
  $('open').onclick=()=>{$('projectInput').value='';$('projectInput').click()}
 };
 function validate(s){
- s=Object.fromEntries(['format','title','key','base','scale','pitch','range','span','elev','sky','light','haze','viewing','otherFrame','objects'].map(k=>[k,s[k]]));
+ s=Object.fromEntries(['format','title','key','base','scale','pitch','range','span','elev','sky','light','haze','viewing','encoding','otherFrame','objects'].map(k=>[k,s[k]]));
  const valid=(x,lo,hi)=>Number.isFinite(x)&&x>=lo&&x<=hi;
  s.viewing=s.viewing==='parallel'?'parallel':'cross';
+ s.encoding=s.viewing==='parallel'&&s.encoding==='depth'?'depth':'solid';
  const alt=s.otherFrame;
  s.otherFrame=valid(alt?.pitch,165,455)&&valid(alt?.base,180,1100)&&valid(alt?.elev,6,68)?{pitch:alt.pitch,base:alt.base,elev:alt.elev}:undefined;
  const color=v=>typeof v==='string'&&/^#[0-9a-f]{6}$/i.test(v);
@@ -651,6 +655,7 @@ $('export').onclick=()=>{
 };
 $('guide').onclick=()=>{
  show('Viewing and building in 3D','<h3>Find the third dot</h3><p>Choose Stereo and show the focus dots. For <strong>Cross-eyed</strong>, focus in front of the picture. For <strong>Parallel</strong>, relax your gaze as if looking through the screen at something far away. Let the two dots become three, then bring the middle one into focus. If the dots stay too far apart, zoom out.</p>'+
+ '<p>Parallel depth texture is an experimental depth-map stereogram. Its coloured dots carry the depth of the continuous 3D scene. Look through the image to see the depth. The solid mode shows coloured models directly.</p>' +
  '<p>Each method remembers its own repeat width, angle and horizon. In Parallel, the repeat width is measured at the middle of the scene. Closer details repeat a little more tightly. Start with low depth and increase it once the image comes into focus.</p>'+
  '<h3>Look around a model</h3><p>Tap a tower or a chess piece. Select Orbit 3D and drag to turn it. Object shows the selected mesh. Scene shows three neighbouring sections together. Choose Stereo to return.</p>'+
  '<h3>How the solid array works</h3><p>The 3D world repeats every 100 units along X. Each point on a mesh projects a little differently in every repeat. Your eyes pair neighbouring views. Surfaces that are hidden behind a column in one view can appear through an arch in the next.</p>'+
