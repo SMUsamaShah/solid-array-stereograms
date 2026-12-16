@@ -36,7 +36,7 @@ for(let i=0;i<3;i++){
 }
 
 // Measure the marble and rook on separate raster scanlines, so a board
-// using a different scale from the pieces cannot pass a camera-only test.
+// using a different projection from the pieces cannot pass a camera-only test.
 const s=S.fresh(1,'parallel'),board=s.objects.find(o=>o.kind==='board');
 const rook=s.objects.find(o=>o.kind==='rook'),floor=S.construct([board]);
 function width(buf,x,inside){
@@ -61,11 +61,11 @@ for(const range of [0,10,20,34,45]){
   const [cx]=cam.project(-25,0,z);
   const readColor=p=>floor.data[p+18];
   const marble=width(tile,cx,p=>p>=0&&readColor(p)===readColor(tile.id[Math.floor(cx)]));
-  const full=cam.spacing(z)/2;
-  near(marble,full,1.6);
+  const full=cam.project(0,0,z)[0]-cam.project(-50,0,z)[0];
+  assert(marble>full*.65&&marble<full+2,JSON.stringify({range,z,marble,full}));
   const area=full*(cam.project(0,0,z+25)[1]-cam.project(0,0,z-25)[1]);
   assert(area>=lastArea-1e-6,'Front rows have less visible area');
-  if(range&&lastWidth!==Infinity)assert(full<lastWidth);
+  if(range&&lastWidth!==Infinity)assert(full>lastWidth);
   lastArea=area;lastWidth=full;
   for(const x of [-25,25]){
    const mesh=S.construct([{...rook,x,z}]);
@@ -74,7 +74,8 @@ for(const range of [0,10,20,34,45]){
    O.projectMesh(mesh,cam,line,Math.floor(ry));
    const diameter=mesh.bounds[0].hi[0]-mesh.bounds[0].lo[0];
    const base=width(line,rx,p=>p>=0);
-   const error=Math.abs(base-marble*diameter/50);
+   const unit=(cam.project(1,0,z)[0]-cam.project(0,0,z)[0]);
+   const error=Math.abs(base-unit*diameter);
    assert(error<2,JSON.stringify({z,x,range,marble,base,error}));
    biggest=Math.max(biggest,error);placements++;
    for(const n of [-2,0,2])for(const elevation of [0,24]){
@@ -103,4 +104,17 @@ const mask=O.render(wall,{width:900,view:'depth',hit:true});
 let joined=0;
 for(let y=0;y<mask.h;y++)if(mask.ids.subarray(y*mask.w,(y+1)*mask.w).every(x=>x===1))joined++;
 assert(joined>10);
+// The disparity gradient and the image perspective have opposite signs.
+for(const range of [0,10,20,34,45]){
+ const c=O.camera({...s,range},size);
+ const widthAt=z=>c.project(20,0,z)[0]-c.project(0,0,z)[0];
+ if(range){
+  assert(c.spacing(-200)>c.spacing(200),'Far points need wider parallel separation');
+  assert(widthAt(200)>widthAt(-200),'Near geometry must project larger');
+ }else near(widthAt(200),widthAt(-200));
+ for(const z of [-200,0,200])for(const y of [0,25]){
+  const p=c.project(12,y,z),q=c.project(12,y,z,1);
+  near(q[0]-p[0],c.spacing(p[2]));near(q[1],p[1]);
+ }
+}
 console.log('Parallel checks passed. Continuous arcade scanlines at 900 px:',joined);

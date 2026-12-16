@@ -81,7 +81,7 @@ class Channel{
  constructor(){
   this.worker=null;this.task=null;this.waiting=null;this.rev=-1;
   try{
-   this.worker=new Worker('render-worker.js?v=12');
+   this.worker=new Worker('render-worker.js?v=13');
    this.worker.onmessage=e=>this.complete(e.data);
    this.worker.onerror=e=>{
     e.preventDefault();this.worker?.terminate();this.worker=null;
@@ -351,7 +351,7 @@ function activate(s){
  scene=s;selected=scene.objects.find(o=>o.kind===scenes.find(p=>p.key===scene.key)?.focus)?.id||scene.objects.at(-1)?.id||null;
  zoom=1;panX=0;panY=0;mode='stereo';lastRender=null;
 }
-const preview=(key,viewing,small=false)=>'previews/'+key+(viewing==='parallel'&&key!=='empty'?'-parallel':'')+(small?'-sm':'')+'.webp?v=12';
+const preview=(key,viewing,small=false)=>'previews/'+key+(viewing==='parallel'&&key!=='empty'?'-parallel':'')+(small?'-sm':'')+'.webp?v=13';
 function chooseScene(i){
  activate(fresh(i,scene.viewing));modal.close();commit();
  $('starter').hidden=scene.key==='empty';
