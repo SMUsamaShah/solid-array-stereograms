@@ -81,7 +81,7 @@ class Channel{
  constructor(){
   this.worker=null;this.task=null;this.waiting=null;this.rev=-1;
   try{
-   this.worker=new Worker('render-worker.js?v=14');
+   this.worker=new Worker('render-worker.js?v=15');
    this.worker.onmessage=e=>this.complete(e.data);
    this.worker.onerror=e=>{
     e.preventDefault();this.worker?.terminate();this.worker=null;
@@ -354,7 +354,7 @@ function activate(s){
  scene=s;selected=scene.objects.find(o=>o.kind===scenes.find(p=>p.key===scene.key)?.focus)?.id||scene.objects.at(-1)?.id||null;
  zoom=1;panX=0;panY=0;mode='stereo';lastRender=null;
 }
-const preview=(key,viewing,small=false)=>'previews/'+key+(viewing==='parallel'&&key!=='empty'?'-parallel':'')+(small?'-sm':'')+'.webp?v=14';
+const preview=(key,viewing,small=false)=>'previews/'+key+(viewing==='parallel'&&key!=='empty'?'-parallel':'')+(small?'-sm':'')+'.webp?v=15';
 function chooseScene(i){
  const encoding=scene.encoding;activate(fresh(i,scene.viewing));scene.encoding=encoding;modal.close();commit();
  $('starter').hidden=scene.key==='empty'||scene.encoding==='depth';
@@ -646,7 +646,7 @@ $('export').onclick=()=>{
     if(marks&&kind==='stereo')drawDots(c,jobScene);
     let blob=await new Promise(resolve=>c.toBlob(resolve,'image/png'));if(!blob)throw Error();
     if($('png')!==btn||!modal.open)return;
-    download(blob,name+'-'+(kind==='stereo'&&jobScene.viewing==='parallel'?'parallel':kind)+'.png');modal.close();say('PNG ready')
+    download(blob,name+'-'+(kind==='stereo'&&jobScene.viewing==='parallel'?(jobScene.encoding==='depth'?'parallel-continuous':'parallel'):kind)+'.png');modal.close();say('PNG ready')
    }catch{modal.close();say('Could not render. Try a smaller resolution.')}
   },++detailVersion,progress=>{
    if($('png')===btn&&modal.open)btn.textContent='Rendering '+Math.round(progress*100)+'%'
@@ -655,11 +655,11 @@ $('export').onclick=()=>{
 };
 $('guide').onclick=()=>{
  show('Viewing and building in 3D','<h3>Find the third dot</h3><p>Choose Stereo and show the focus dots. For <strong>Cross-eyed</strong>, focus in front of the picture. For <strong>Parallel</strong>, relax your gaze as if looking through the screen at something far away. Let the two dots become three, then bring the middle one into focus. If the dots stay too far apart, zoom out.</p>'+
- '<p>Parallel depth texture is an experimental depth-map stereogram. Its coloured dots carry the depth of the continuous 3D scene. Look through the image to see the depth. The solid mode shows coloured models directly.</p>' +
+ '<p><strong>Parallel · continuous</strong> keeps the board and walls joined across repeats. Front rows get taller and slightly narrower. Pieces grow in both dimensions as they come closer. <strong>Parallel · solid</strong> keeps the earlier projection.</p>' +
  '<p>Each method remembers its own repeat width, angle and horizon. In Parallel, the repeat width is measured at the middle of the scene. Closer details repeat a little more tightly. Start with low depth and increase it once the image comes into focus.</p>'+
  '<h3>Look around a model</h3><p>Tap a tower or a chess piece. Select Orbit 3D and drag to turn it. Object shows the selected mesh. Scene shows three neighbouring sections together. Choose Stereo to return.</p>'+
  '<h3>How the solid array works</h3><p>The 3D world repeats every 100 units along X. Each point on a mesh projects a little differently in every repeat. Your eyes pair neighbouring views. Surfaces that are hidden behind a column in one view can appear through an arch in the next.</p>'+
- '<p>At ground level in this scene, two points 100 units apart on X appear '+Math.round(Optics.period(scene,-140))+' pixels apart at Z = −140 and '+Math.round(Optics.period(scene,140))+' pixels apart at Z = 140 in an 1800 px export.</p>'+
+ '<p>At ground level, corresponding points in neighbouring repeats are '+Math.round(Optics.period(scene,-140))+' pixels apart at Z = −140 and '+Math.round(Optics.period(scene,140))+' pixels apart at Z = 140 in an 1800 px export.</p>'+
  '<h3>Build a scene</h3><p>Add a mesh or import an OBJ or uncompressed GLB. Drag on the stereogram to move an object along the ground. Height moves it up. Positive Z brings it closer. Shape & finish adjusts the three physical dimensions and materials.</p>'+
  '<p>For a continuous wall, set the façade to its original width and rotation. Its ends line up with the next copy. Position a second façade behind it and add a connecting wing to form a courtyard.</p>'+
  '<h3>See fine details</h3><p>Pause after zooming or panning to let the visible area sharpen. Stereo and Orbit use 4× anti-aliasing after you finish editing. Choose 8× in Export for the finest edges. Higher resolutions and more samples take longer.</p>'+
@@ -671,14 +671,16 @@ async function start(){
  const preset=scenes.findIndex(p=>p.key===params.get('scene'));
  let restored=false,custom=false;
  if(preset>=0){
-  const demo=fresh(preset,params.get('view')==='parallel'?'parallel':'cross'),range=params.get('range');
+  const view=params.get('view'),range=params.get('range');
+  const demo=fresh(preset,view==='parallel'||view==='depth'?'parallel':'cross');
+  if(view==='depth'||(view==='parallel'&&params.get('encoding')==='depth'))demo.encoding='depth';
   if(/^\d{1,2}$/.test(range)&&Number(range)<=45){
    demo.range=Number(range);custom=demo.range!==scenes[preset].range
   }
   activate(demo);try{history.replaceState(null,'',location.pathname)}catch{}
  }
  else try{let data=await readStored();if(data){activate(validate(data));restored=true}}catch{}
- if(restored||custom||scene.key==='empty')$('starter').hidden=true;
+ if(restored||custom||scene.key==='empty'||scene.encoding==='depth')$('starter').hidden=true;
  else{$('starter').src=preview(scene.key,scene.viewing);$('starter').alt=scene.title}
  latest=snapshot(scene);refresh(!$('starter').hidden)
 }

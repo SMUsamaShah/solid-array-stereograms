@@ -32,16 +32,31 @@ The original file layout remains available in the historical commits.
 
 The preview and render scripts use the optional Node.js package `sharp`.
 
-## Experimental parallel depth texture
+## Continuous parallel viewing
 
-Choose **Parallel · depth texture (experimental)** under Viewing method.
-This mode projects a continuous scene, then encodes its depth with coloured
-stereo texture. Look through the image to fuse it. The coloured texture is
-part of the experiment, so it looks different from **Parallel · solid**.
-The solid and cross-eyed modes remain available for comparison.
+Choose **Parallel · continuous** under Viewing method. If you are running the
+local server, [open the chess scene at 45% depth](http://localhost:8000/?scene=chess&view=parallel&encoding=depth&range=45).
+Look through the picture and bring the two guide dots together. Reduce the
+display size if the dots are too far apart.
 
-The example files show the [continuous reference](examples/chess-continuous-reference.png)
-and the [encoded chess stereogram](examples/chess-depth-texture.png) at maximum depth.
-The reference is an ordinary perspective image, not a stereogram.
+The renderer projects each mesh in every repeat. Each vertex’s depth sets
+the distance to its counterpart in the next repeat. A depth buffer resolves
+which surfaces are visible in each view. The materials, shadows and 4× or 8×
+edge sampling work the same way as in the other views.
 
-Run the depth encoding checks with `node tests/depth-stereo.cjs`.
+On a continuous checkerboard, one dark square and one light square fill
+each repeat. Parallel viewing puts the foreground repeats closer together,
+so the front squares are a little narrower. The rows grow taller toward
+the front, and freestanding pieces grow in both dimensions.
+
+- [Chess at maximum depth](examples/chess-depth-texture.png)
+- [Identical rooks on the first and last ranks](examples/chess-rooks-45.png)
+- [Ordinary perspective reference](examples/chess-continuous-reference.png)
+
+Saved scenes from the earlier depth texture experiment load in continuous
+mode using the same `encoding: "depth"` setting. **Parallel · solid** and
+**Cross-eyed** remain available.
+
+Run `node tests/depth-stereo.cjs` for the stereo and rendering checks. Use
+`node tests/chess-examples.cjs` with `sharp` installed to regenerate the two
+parallel PNGs.

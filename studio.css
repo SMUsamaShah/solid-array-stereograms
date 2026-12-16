@@ -5,7 +5,7 @@
 #marksOverlay i{width:var(--dot);height:var(--dot);background:#141a22;border:1.4px solid white;border-radius:50%;box-shadow:0 1px 3px #0005}
 #busy{position:absolute;bottom:12px;left:50%;transform:translateX(-50%);padding:5px 12px;background:#16171ef0;border:1px solid #ffffff33;font-size:.79rem;color:#e3e5ed;border-radius:8px;pointer-events:none}
 #size{font-size:.78rem}#status{display:block}
-#controls{grid-template-columns:minmax(115px,.72fr) 1fr 1fr auto;gap:clamp(13px,2.2vw,42px);padding-top:16px;padding-bottom:20px}
+#controls{grid-template-columns:minmax(188px,.72fr) 1fr 1fr auto;gap:clamp(13px,2.2vw,42px);padding-top:16px;padding-bottom:20px}
 #controls button{padding:0 12px;height:37px;align-self:end}
 #controls .slider{margin-bottom:2px}
 #params .slider:nth-child(n){grid-column:auto}
@@ -68,12 +68,12 @@ button.active,button:hover.active{background:#243d36;color:var(--accent);border-
 @media(max-width:1200px){#camera span{display:none}#controls button{padding:0 10px}#modes button{padding:0 9px}.viewbar #status{font-size:.74rem}}
 @media(max-width:1070px){#modes button i{display:none}#modes button{padding:0 10px}#controls{gap:15px}#params{gap:7px 12px}#controls .slider .between{display:flex}#status{max-width:240px}}
 @media(max-width:950px){#controls .slider .between{display:block}#controls .slider output{margin-left:0}#modes button{padding:0 8px}.check{font-size:.81rem}#orbitScope button{padding:0 7px}}
-@media(max-width:860px){#controls{padding:10px 16px 14px;grid-template-columns:.83fr 1fr 1fr auto}#controls .slider .between{display:flex}#inspector{padding-top:11px}#modes button{padding:0 10px}#status{max-width:100%}.viewbar #status{display:block}.toolbar{gap:8px}#camera{width:38px}#controls .slider output{font-size:.76rem}}
+@media(max-width:860px){#controls{padding:10px 16px 14px;grid-template-columns:minmax(180px,.83fr) 1fr 1fr auto}#controls .slider .between{display:flex}#inspector{padding-top:11px}#modes button{padding:0 10px}#status{max-width:100%}.viewbar #status{display:block}.toolbar{gap:8px}#camera{width:38px}#controls .slider output{font-size:.76rem}}
 @media(max-width:620px){#modes button{padding:0 7px}#params .slider:nth-child(1) .ends{display:none}#params .slider:nth-child(1){grid-column:auto}#inspector{padding:10px 13px 14px}#inspector .heading{margin-bottom:7px}#params{gap:8px 22px}#status,.viewbar #status{display:none}
  #params .slider:nth-child(1) output{min-width:42px}
  #layerTools{margin:0;display:contents}
  #inspector{position:relative}#transform{position:absolute;right:13px;bottom:18px;height:36px;width:calc(50% - 25px);font-size:.8rem;padding:0 7px;gap:6px}
- #transform svg{display:none}#controls{gap:11px;padding:10px 12px 14px;grid-template-columns:minmax(97px,.92fr) 1fr 1fr 37px}#controls .slider input{margin:8px 0 0}
+ #transform svg{display:none}#controls{gap:11px;padding:10px 12px 14px;grid-template-columns:minmax(162px,.92fr) 1fr 1fr 37px}#controls .slider input{margin:8px 0 0}
  #camera{align-self:center;width:36px;height:36px!important}#controls .slider .between{flex-wrap:wrap}
  .toolbar{gap:4px}#orbitScope button{height:26px;font-size:.74rem;padding:0 5px}
  #modal .picker{gap:2px 14px}#modal .picker span{font-size:.8rem}#modal .picker output{font-size:.75rem;padding:2px 5px;min-width:38px}#modal .picker{line-height:1.4}
@@ -102,4 +102,12 @@ button.active,button:hover.active{background:#243d36;color:var(--accent);border-
 @media(max-width:620px){
  #params{grid-template-columns:1fr 1fr;grid-template-rows:auto auto auto}
  #transform{margin:0}
+}
+
+@media(max-width:520px){
+ #controls{grid-template-columns:1fr 1fr auto;gap:10px 15px}
+ #controls .method{grid-column:1/-1;display:flex;align-items:center;justify-content:space-between;gap:8px}
+ #controls .method>label{margin:0}
+ #controls .method select{padding-right:24px}
+ #controls .slider .between{display:flex;justify-content:space-between;align-items:center}
 }

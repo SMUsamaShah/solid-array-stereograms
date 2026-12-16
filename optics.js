@@ -18,7 +18,11 @@ function parallelRange(percent){
  const t=2-percent/100,far=2/3,near=t/(1+t);
  return (far-near)/(far+near)
 }
-function camera(s,{width:w,height:h,view='stereo',swing=0,azimuth=32,altitude=28,zoom=1,focus=-1,panX=0,panY=0,natural=false},bounds=[]){
+// In continuous mode tiled surfaces run from one repeat to the next.
+// A freestanding mesh is positioned by its origin, even across a seam.
+const joined=new Set(['board','ground','river','stairs','court','palace','wing','trees','city']);
+function anchorOf(b){return joined.has(b.kind)?null:b.anchorX}
+function camera(s,{width:w,height:h,view='stereo',swing=0,azimuth=32,altitude=28,zoom=1,focus=-1,panX=0,panY=0,natural=false,encoding=s.encoding},bounds=[]){
  let orbit=view==='orbit', solo=orbit&&focus>=0&&!!bounds[focus];
  const parallel=!orbit&&s.viewing==='parallel';
  let x0=0,y0=0,z0=0,scale,hor,kt,focusY,span=s.span;
@@ -40,17 +44,37 @@ function camera(s,{width:w,height:h,view='stereo',swing=0,azimuth=32,altitude=28
   scale=parallel?hor*s.scale/(S.scenes.find(p=>p.key===s.key)?.scale||s.scale):s.scale*.01*Fx;
   focusY=s.base*Fx
  }
- // Keep the projection of a solid independent of the separation between
- // corresponding points in adjacent repeats. Cross-eyed rendering retains
- // its original projection exactly.
- const projectionKt=parallel?-2*(s.range/(200-s.range))/span:kt;
+ const continuous=parallel&&!natural&&encoding==='depth';
+ // Behind the screen, t(q) = tMid - r*q/span in viewing distances.
+ // The gap varies with t/(1+t), magnification with 1/(1+t). Normalize
+ // both at mid-depth. Their common denominator lets the rasterizer
+ // carry exact subpixel disparities through a triangle, including at
+ // occlusion edges. No screen pixels need to be copied between pieces.
+ const r=s.range/100,tMid=2-r/2;
+ const projectionKt=continuous?-r/((1+tMid)*span):parallel?-2*(s.range/(200-s.range))/span:kt;
+ const taper=continuous?r/(tMid*span):0;
+ // Size the models to fit at the near plane. Use the same factor on
+ // both axes so the circular bases keep their proportions.
+ const fit=1-taper*span/2;
+ if(continuous)scale*=fit;
+ // Avoid a zero or reversed gap on meshes far outside the depth span.
+ function grid(q){return Math.max(.5*Math.max(.5,1+projectionKt*q),1-taper*q)}
+ function layoutX(x,q,anchor){
+  return anchor==null?x*grid(q):anchor*grid(q)+(x-anchor)*fit
+ }
+ function shadowX(x,q,anchor){
+  return anchor==null?x:anchor+(x-anchor)*fit/grid(q)
+ }
  const rise=0;
  function floor(z){return z}
- function stereoGap(q){return hor*100/Math.max(.5,1+kt*q)}
+ function stereoGap(q){
+  return continuous?hor*100*grid(q)/Math.max(.5,1+projectionKt*q):hor*100/Math.max(.5,1+kt*q)
+ }
  function spacing(q){return natural&&parallel?hor*100/Math.max(.5,1+projectionKt*q):stereoGap(q)}
- function project(X,Y,Z,cycle=0){
+ function project(X,Y,Z,cycle=0,anchor=null){
   let x=X-x0,y=Y-y0,z=Z-z0,u=x*cs-z*sn,d=z*cs+x*sn,q=d+rake*y;
   let inv=1/Math.max(.5,1+projectionKt*q);
+  if(continuous)u=layoutX(u,q,anchor);
   return [center+(hor*u+swing*q*Fx*.36)*inv+cycle*spacing(q),focusY+scale*(d*slant-y*up)*inv,q,inv]
  }
  function ground(u,v,y){
@@ -60,11 +84,12 @@ function camera(s,{width:w,height:h,view='stereo',swing=0,azimuth=32,altitude=28
   const Z=clamp(Math.round(z),-420,420),q=Z+rake*y;
   const f=1/Math.max(.5,1+projectionKt*q);
   const raw=(u-center-swing*.36*Fx*q*f)/(hor*f);
+  if(continuous)return [raw/grid(q),Z];
   const worldPeriod=spacing(q)/(hor*f),n=Math.round(raw/worldPeriod);
   return [raw-n*worldPeriod+n*100,Z]
  }
  return {w,h,orbit,solo,x0,y0,z0,scale,hor,kt,projectionKt,parallel:parallel&&!natural,focusY,center,slant,up,cs,sn,rake,swing:swing*.36*Fx,project,
-         spacing,stereoGap,ground,rise,floor}
+         spacing,stereoGap,ground,rise,floor,continuous,grid,layoutX,shadowX,taper,fit}
 }
 function salt(x,z){
  let n=(Math.imul(x,1597334677)^Math.imul(z,3812015801))>>>0;
@@ -187,10 +212,12 @@ function makeShadow(mesh,s,cam,light,quality){
  let B=blank(w,h,true);
  for(let i=0;i<t.length;i+=stride){
   if(idx>=0&&t[i+20]!==idx+1)continue;
+  // Cast and receive shadows in the same 100-unit cell as the board.
+  const anchor=cam.continuous?anchorOf(mesh.bounds[t[i+20]-1]):null;
   let Y=t[i+1],y=t[i+7],v=t[i+13],
-   A=(t[i]-Y*dx-x0)*sc,D=(t[i+2]-Y*dz-z0)*sc,
-   E=(t[i+6]-y*dx-x0)*sc,F=(t[i+8]-y*dz-z0)*sc,
-   G=(t[i+12]-v*dx-x0)*sc,H=(t[i+14]-v*dz-z0)*sc;
+   A=(cam.shadowX(t[i],t[i+2]+cam.rake*Y,anchor)-Y*dx-x0)*sc,D=(t[i+2]-Y*dz-z0)*sc,
+   E=(cam.shadowX(t[i+6],t[i+8]+cam.rake*y,anchor)-y*dx-x0)*sc,F=(t[i+8]-y*dz-z0)*sc,
+   G=(cam.shadowX(t[i+12],t[i+14]+cam.rake*v,anchor)-v*dx-x0)*sc,H=(t[i+14]-v*dz-z0)*sc;
   let start=repeat?Math.ceil(-Math.max(A,E,G)/w):idx<0?-1:0;
   let end=repeat?Math.floor(1-Math.min(A,E,G)/w):idx<0?1:0;
   for(let n=start;n<=end;n++){
@@ -200,11 +227,12 @@ function makeShadow(mesh,s,cam,light,quality){
  }
  return {map:B.depth,w,h,x0,z0,sc,dx,dz,repeat}
 }
-// Long faces need intermediate samples of the vertical projection.
+// The original solid mode uses different denominators for the local
+// projection and the repeat offset, so long edges need more samples.
 // Adjacent triangles bisect shared edges identically. Reuse these cuts
 // across render bands and retain the original normals, material and ID.
 function splitFaces(mesh,cam){
- if(!cam.parallel||!cam.kt)return null;
+ if(!cam.parallel||!cam.kt||cam.continuous)return null;
  const t=mesh.data,cuts=new Map();
  // Bound subdivision for large imported models with a common edge limit.
  let total=0;
@@ -239,6 +267,7 @@ function projectMesh(mesh,cam,buf,yOffset=0,xOffset=0,cuts=splitFaces(mesh,cam))
  let xy=new Float64Array(12);
  for(let i=0;i<t.length;i+=stride){
   if(solo&&t[i+20]!==cam.object+1)continue;
+  const anchor=cam.continuous?anchorOf(mesh.bounds[t[i+20]-1]):null;
   const pieces=cuts?.get(i);
   for(let part=0;part<(pieces?.length||1);part++){
    const basis=pieces?.[part];
@@ -246,6 +275,7 @@ function projectMesh(mesh,cam,buf,yOffset=0,xOffset=0,cuts=splitFaces(mesh,cam))
     const p=basis?basis[corner]:t,u=basis?0:i+corner*6;
     let x=p[u]-x0,y=p[u+1]-y0,z=p[u+2]-z0;
     let d=x*sn+z*cs,q=d+rake*y,f=1/Math.max(.5,1+projectionKt*q);
+    if(cam.continuous)x=cam.layoutX(x,q,anchor);
     xy[j++]=center+((x*cs-z*sn)*hor+q*swing)*f;xy[j++]=fy+scale*(cam.floor(d)*slant-y*up)*f;xy[j++]=q;xy[j++]=f;
    }
    let a=xy[0],b=xy[1],d=xy[2],k=xy[3],A=xy[4],B=xy[5],D=xy[6],K=xy[7],X=xy[8],Y=xy[9],Z=xy[10],T=xy[11];
@@ -257,7 +287,7 @@ function projectMesh(mesh,cam,buf,yOffset=0,xOffset=0,cuts=splitFaces(mesh,cam))
    }else{
     if(Math.max(b,B,Y)<0||Math.min(b,B,Y)>=buf.h)continue;
     let dx=cam.spacing(d),DX=cam.spacing(D),tx=cam.spacing(Z);
-    if(cam.parallel&&mesh.bounds[t[i+20]-1]?.kind==='board'){
+    if(cam.parallel&&!cam.continuous&&mesh.bounds[t[i+20]-1]?.kind==='board'){
      // The board is continuous. Extend its tiles across each repeat cell
      // before clipping to that cell, so independent perspective cannot
      // leave gaps or coplanar overlaps between the wooden bases.
@@ -334,16 +364,24 @@ function shade(buf,scene,cam,mesh,light,sh,opts,output,hit,x0,y0,first,last,regi
    // Differentiate the same vertical map for the reflection ray.
    const p=cam.rise*z;
    const slope=cam.rise?slant*(p<.5?2/((1-p)*(1-p))-1:2+4*p):slant;
-   const vy=(slope-kt*(Y-cam.focusY)/scale)/(up+slope*rake),vz=1-rake*vy;
+   const ky=cam.continuous?cam.projectionKt:kt;
+   const vy=(slope-ky*(Y-cam.focusY)/scale)/(up+slope*rake),vz=1-rake*vy;
    let nx=t[i+3]*c+t[i+9]*a+t[i+15]*b,ny=t[i+4]*c+t[i+10]*a+t[i+16]*b,nz=t[i+5]*c+t[i+11]*a+t[i+17]*b;
    let vx=((X-center)*cam.projectionKt-cam.swing)/hor;
+   const anchor=cam.continuous?anchorOf(mesh.bounds[t[i+20]-1]):null;
+   if(cam.continuous){
+    // Differentiate layoutX at fixed screen X for the reflection ray.
+    const grid=cam.grid(q);
+    const dx=(vx+(X-center)*cam.taper/hor)/grid;
+    vx=anchor==null?dx/grid:dx/cam.fit-cam.taper*(x-anchor)/grid
+   }
    let ex=vx*cs+vz*sn,ey=vy,ez=vz*cs-vx*sn;
    let f=1/Math.sqrt(ex*ex+ey*ey+ez*ez);ex*=f;ey*=f;ez*=f;
    let nf=1/(Math.sqrt(nx*nx+ny*ny+nz*nz)||1);if(nx*ex+ny*ey+nz*ez<0)nf=-nf;
    nx*=nf;ny*=nf;nz*=nf;
    let col=t[i+18],m=t[i+19],r=col>>16,g=col>>8&255,bl=col&255;
    let dot=nx*lx+ny*ly+nz*lz,ndv=Math.max(0,nx*ex+ny*ey+nz*ez);
-   let shadow=sh&&dot>0?getShadow(sh,x,y,z,dot):0;
+   let shadow=sh&&dot>0?getShadow(sh,cam.shadowX(x,q,anchor),y,z,dot):0;
    let sun=Math.sqrt(Math.max(.001,dot))*(1-shadow*.955);
    let ao=rough?1:ambient(buf,index,column,row,depth[index],step);
    let tex=1;
@@ -427,9 +465,9 @@ function shade(buf,scene,cam,mesh,light,sh,opts,output,hit,x0,y0,first,last,regi
   }
  }
 }
-// Encode a cyclopean depth scanline as equal-colour stereo constraints.
- // Each visible sample links the two screen positions seen by the eyes.
- // At an occlusion, the nearer surface owns each endpoint.
+// Keep the standalone depth-row utility for callers with only a depth
+// buffer. With a palette, preserve the selected RGB value exactly.
+// The studio has mesh data and resolves visibility per sample instead.
 function encodeDepthRow(depth,offset,width,gap,span,y,grain,output,outputOffset,work,colorAt){
  const {left,right,ownerL,ownerR,parent,root,q,sample}=work;
  ownerL.fill(-1);ownerR.fill(-1);
@@ -459,14 +497,12 @@ function encodeDepthRow(depth,offset,width,gap,span,y,grain,output,outputOffset,
   }
  }
  for(let x=0;x<width;x++){
-  const g=root[x],n=salt(Math.floor(g/grain),Math.floor(y/grain));
+  const g=root[x];
   if(colorAt){
-   const col=colorAt(sample[g]<0?g:sample[g]),ink=n<.5?24:231;
-   const r=Math.round(((col>>16)&255)*.72+ink*.28);
-   const v=Math.round(((col>>8)&255)*.72+ink*.28);
-   const b=Math.round((col&255)*.72+ink*.28);
-   output[outputOffset+x]=(0xff000000|(b<<16)|(v<<8)|r)>>>0
+   const col=colorAt(sample[g]<0?g:sample[g]);
+   output[outputOffset+x]=(0xff000000|((col&255)<<16)|(col&0xff00)|((col>>>16)&255))>>>0
   }else{
+   const n=salt(Math.floor(g/grain),Math.floor(y/grain));
    const c=n<.5?35:225;
    output[outputOffset+x]=(0xff000000|(c<<16)|(c<<8)|c)>>>0
   }
@@ -476,50 +512,7 @@ function depthWork(width){
  const a=()=>new Int32Array(width);
  return {left:a(),right:a(),ownerL:a(),ownerR:a(),parent:a(),root:a(),sample:a(),q:new Float64Array(width)}
 }
-function* depthStereo(scene,opt){
- const width=opt.width||1800,height=opt.height||Math.round(width*11/18);
- const region=opt.crop||{left:0,top:0,width,height};
- const {left,top,width:w,height:h}=region;
- if(left<0||top<0||w<1||h<1||left+w>width||top+h>height)throw Error('Invalid render region');
- const mesh=opt.mesh||S.construct(scene.objects,opt.fast?1:0);
- // Rasterize a continuous, naturally projected scene before encoding depth.
- const cam=camera(scene,{...opt,width,height,natural:true},mesh.bounds);
- const pixels=new Uint32Array(w*h),ids=opt.hit?new Uint16Array(w*h):null;
- const grain=Math.max(1,Math.round(width/600)),work=depthWork(width);
- const line=new Uint32Array(width),sky0=rgb(scene.sky[0]),sky1=rgb(scene.sky[1]);
- const light=sunlight(scene),t=mesh.data;
- const band=Math.min(h,Math.max(1,Math.floor(1500000/width)));
- const buf=blank(width,band);
- for(let row=0;row<h;row+=band){
-  const count=Math.min(band,h-row),y=top+row;
-  buf.h=count;buf.depth.fill(-1e7);buf.id.fill(-1);
-  projectMesh(mesh,cam,buf,y,0,null);
-  for(let j=0;j<count;j++){
-   const offset=j*width;
-   const v=Math.min(1,(y+j)/height/.85);
-   const sky=(Math.round(lerp(sky0[0],sky1[0],v))<<16)|(Math.round(lerp(sky0[1],sky1[1],v))<<8)|Math.round(lerp(sky0[2],sky1[2],v));
-   const colorAt=x=>{
-    const face=buf.id[offset+x];if(face<0)return sky;
-    const col=t[face+18],nx=t[face+3],ny=t[face+4],nz=t[face+5];
-    const shade=.53+.26*Math.max(0,nx*light.x+ny*light.y+nz*light.z)+.12*Math.max(0,ny);
-    return (Math.round(((col>>16)&255)*shade)<<16)|(Math.round(((col>>8)&255)*shade)<<8)|Math.round((col&255)*shade)
-   };
-   encodeDepthRow(buf.depth,offset,width,cam.stereoGap,scene.span,y+j,grain,line,0,work,colorAt);
-   pixels.set(line.subarray(left,left+w),(row+j)*w);
-   if(ids)for(let x=0;x<w;x++){
-    const face=buf.id[offset+left+x];
-    if(face>=0)ids[(row+j)*w+x]=mesh.data[face+20]
-   }
-  }
-  if(row+count<h)yield (row+count)/h
- }
- return {rgba:new Uint8ClampedArray(pixels.buffer),w,h,ids,samples:1,triangles:mesh.data.length/stride}
-}
 function* bands(scene,options={}){
- if(options.encoding==='depth'&&scene.viewing==='parallel'){
-  if(!options.view||options.view==='stereo')return yield* depthStereo(scene,options);
-  if(options.view==='depth')options={...options,natural:true}
- }
  // Use full-film coordinates for the camera, lighting and sky. Only the
  // raster buffer is cropped, keeping adjacent zoom views in registration.
  const width=options.width||1800,height=options.height||Math.round(width*11/18);
@@ -557,7 +550,8 @@ function render(scene,options={}){
  return r.value
 }
 function period(s,Z=0,Y=0){
- let cam=camera(s,{width:1800,height:1100});return cam.project(100,Y,Z)[0]-cam.project(0,Y,Z)[0]
+ const cam=camera(s,{width:1800,height:1100});
+ return cam.spacing(Z+cam.rake*Y)
 }
 return {render,bands,camera,period,projectMesh,blank,encodeDepthRow,depthWork};
 })(typeof Solids==='undefined'?require('./mesh.js'):Solids);
