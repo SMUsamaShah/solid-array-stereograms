@@ -3,7 +3,7 @@
 // Right-handed axes: X across the street, Y up, Z towards the viewer.
 const Solids=(()=>{
  const TAU=Math.PI*2,RAD=TAU/360, stride=21;
- const STONE=0,GOLD=1,STEEL=2,GLASS=3,GRASS=4,LEAF=5,SLATE=6,MARBLE=7,WATER=8,WOOD=9,PORCELAIN=10,TILE=11,PLAIN=12,PEARL=13;
+ const STONE=0,GOLD=1,STEEL=2,GLASS=3,GRASS=4,LEAF=5,SLATE=6,MARBLE=7,WATER=8,WOOD=9,PORCELAIN=10,TILE=11,PLAIN=12,PEARL=13,CRYSTAL=14,RUST=15,RIVER=16;
  const clamp=(n,a,b)=>n<a?a:n>b?b:n;
  const unit=(x,y,z)=>{let h=Math.sqrt(x*x+y*y+z*z)||1;return [x/h,y/h,z/h]};
  const mul=(c,m)=>Math.min(255,(c>>16)*m)<<16|Math.min(255,(c>>8&255)*m)<<8|Math.min(255,(c&255)*m);
@@ -429,7 +429,7 @@ const Solids=(()=>{
  }
 
  const catalog={
-  eiffel:['Iron tower','#956044'],palace:['Palace façade','#f9dcaf'],wing:['Courtyard wing','#f6d7a9'],pavilion:['Domed pavilion','#f3d3a6'],city:['Roofscape','#e8d1ba'],trees:['Tree avenue','#729236'],tree:['Plane tree','#548238'],court:['Parterre garden','#8dab35'],river:['River & boat','#2a929e'],ground:['Plaza','#dbbf95'],board:['Marble board','#175150'],
+  eiffel:['Iron tower','#956044'],palace:['Palace façade','#f9dcaf'],wing:['Courtyard wing','#f6d7a9'],pavilion:['Domed pavilion','#f3d3a6'],city:['Roofscape','#e8d1ba'],trees:['Tree avenue','#729236'],tree:['Plane tree','#548238'],court:['Parterre garden','#8dab35'],river:['River & boat','#2a929e'],ground:['Plaza','#dbbf95'],board:['Marble board','#175150'],table:['Table top','#3a2618'],water:['River valley','#1f3f49'],bridge:['Rail bridge','#80432f'],
   king:['King','#ffebc9'],queen:['Queen','#eee2c7'],knight:['Knight','#273449'],bishop:['Bishop','#f0dfc4'],rook:['Rook','#f8dfb8'],pawn:['Pawn','#223448'],
   cube:['Block','#ee8964'],ball:['Sphere','#4eadc7'],ring:['Torus','#e1af52'],pillar:['Column','#e5c49c'],arch:['Open arch','#c6985e'],cone:['Cone','#47a78c'],stairs:['Steps','#beb8b2']
  };
@@ -437,6 +437,62 @@ const Solids=(()=>{
  function part(kind,x=0,z=0,scale=100,yaw=0,color=null,name=null,y=0,sx=100,sy=100,sz=100){
   let a=catalog[kind]||['Model','#dc9e71'];
   return {id:uid(),kind,name:name||a[0],x,y,z,scale,yaw,tilt:0,roll:0,color:color||a[1],sx,sy,sz,hidden:false,finish:'auto'}
+ }
+ // A through-truss rail bridge: riveted, laced steel over an open timber deck.
+ function bridge(g,c){
+  const far=-4000,near=320,H=180,P=170,X=31,fine=!g.lod;
+  const dark=mul(c,.68),lit=mul(c,1.16),rust=0x50382e,wood=[0x5b4636,0x6d5642,0x48372b,0x776250];
+  const iron=(x,y,z,w,h,d,col=c)=>g.box(x,y,z,w,h,d,col,RUST);
+  const bar=(a,b,r,col=c,n=4)=>g.rod(a,b,r,col,RUST,n);
+  // Long members are cut at each panel: full-length slivers are slow to fill.
+  const run=(x,y,w,h,col,m=RUST)=>{for(let z=near;z>far;z-=P){const d=Math.min(P,z-far);g.box(x,y,z-d/2,w,h,d,col,m)}};
+  for(let x of [-13,13]){
+   run(x,3.2,4.2,.7,rust);run(x,3.9,.9,2.4,rust);run(x,6.3,2.1,1.4,0x9299a3,STEEL);
+   run(x*.56,3.2,1,2.6,rust);run(x*1.4,-8,3,8,dark)
+  }
+  for(let z=near-6,i=0;z>far;z-=13,i++){
+   g.box((rand()-.5)*1.8,0,z,45+rand()*3,3.2,7.2,wood[(rand()*4)|0],WOOD,(rand()-.5)*.025);
+   if(fine&&z>-900)for(let x of [-13,13]){iron(x,3.2,z,7.4,.35,4.4,rust);for(let d of [-2.9,2.9])iron(x+d,3.5,z,.9,1,.9,dark)}
+  }
+  for(let s of [-1,1]){
+   for(let k of [24.6,26.8])run(s*k,1,1.9,1.4,wood[1],WOOD);
+   for(let y of [19,32])run(s*27.6,y,.7,.7,dark);
+   for(let z=near-10;z>far;z-=42.5)iron(s*27.6,0,z,.9,32,.9,dark);
+   // I-section chords, top and bottom.
+   for(let y of [-7,H]){run(s*X,y,1.2,11,dark);run(s*X,y-1,3.6,1.5,c);run(s*X,y+10.5,3.6,1.5,lit)}
+  }
+  for(let z=near-40,bay=0;z>far;z-=P,bay^=1){
+   const z2=Math.max(far,z-P);
+   iron(0,-15,z,2*X,8,4,dark);
+   for(let s of [-1,1]){
+    const x=s*X,face=x-s*2.1;
+    for(let d of [-3.6,3.6])iron(x,-5,z+d,3.4,H+6,1.1);
+    if(fine&&z>-2200)for(let y=8,k=1;y<H-28;y+=10,k=-k)bar([face+s*.6,y,z-3.4*k],[face+s*.6,y+10,z+3.4*k],.38,lit,3);
+    else iron(x,-5,z,1,H,6,dark);
+    for(let d of [-1.1,1.1])bar([x+d,bay?H:6,z],[x+d,bay?6:H,z2],.85);
+    for(let y of [2,H-13]){
+     iron(x,y,z,3.9,15,22,dark);
+     if(fine&&z>-800)for(let a=2.5;a<15;a+=5)for(let b=-8;b<=8;b+=4)iron(face,y+a,z+b,.7,1,1,lit)
+    }
+    bar([x,H-48,z],[s*17,H-21,z],.9);bar([x,H-32,z],[s*25,H-21,z],.5,dark)
+   }
+   // Latticed sway frame, then the lateral bracing above it.
+   iron(0,H-22,z,2*X,2.2,3);iron(0,H+1,z,2*X,3,4,lit);
+   for(let x=-X,k=0;x<X-1;x+=15.5,k^=1)bar([x,H-21+22*k,z],[x+15.5,H+1-22*k,z],.55,c,3);
+   bar([-X,H+7,z],[X,H+7,z2],.8,dark);bar([X,H+7,z],[-X,H+7,z2],.8,dark);
+   iron(0,H+6,(z+z2)/2,9,1.5,9,dark)
+  }
+ }
+ // River with two wooded ridges. Everything here closes over the repeat.
+ function valley(g,c){
+  g.box(0,-93,-2090,100,3,5020,c,RIVER);
+  for(let [z,base,amp,col,p] of [[-4600,175,75,0x5d7184,1.7],[-4180,55,48,0x2f4238,0]]){
+   const h=x=>base+amp*(.6*Math.sin(x*TAU/100+p)+.28*Math.sin(x*TAU*3/100+2*p)+.12*Math.sin(x*TAU*7/100));
+   for(let x=-50;x<50;x+=2.5){
+    g.quad([x,-93,z],[x+2.5,-93,z],[x+2.5,h(x+2.5),z],[x,h(x),z],col,PLAIN);
+    if(!p&&x<47)g.cyl(x+1.25,h(x+1.25)-6,z+4,1.7,13+rand()*13,0x24372c,PLAIN,6,.05)
+   }
+  }
  }
  function model(g,o){
   let c=nameColor(o.color);
@@ -452,6 +508,9 @@ const Solids=(()=>{
    case 'ground':g.box(0,-3,0,100,3,100,c,TILE);break;
    case 'river':river(g,c);break;
    case 'board':board(g,c);break;
+   case 'table':g.box(0,-3,0,100,3,529,c,PLAIN);break;
+   case 'water':valley(g,c);break;
+   case 'bridge':bridge(g,c);break;
    case 'king':case 'queen':case 'knight':case 'bishop':case 'pawn':case 'rook':chess(g,o.kind,c,gold);break;
    case 'ball':g.ball(0,30,0,30,30,30,c,PORCELAIN,48);break;
    case 'cube':g.box(0,0,0,52,52,52,c,PLAIN);break;
@@ -480,7 +539,7 @@ const Solids=(()=>{
    model(g,o);
    let s=o.scale*.0001;
    g.transform(start,o.x,o.y,o.z,o.sx*s,o.sy*s,o.sz*s,o.yaw*RAD,o.tilt*RAD,o.roll*RAD);
-   let finish=({polished:PORCELAIN,gold:GOLD,metal:STEEL,marble:MARBLE,matte:PLAIN})[o.finish];
+   let finish=({polished:PORCELAIN,gold:GOLD,metal:STEEL,marble:MARBLE,matte:PLAIN,glass:CRYSTAL})[o.finish];
    let lo=[Infinity,Infinity,Infinity],hi=[-Infinity,-Infinity,-Infinity];
    for(let i=start;i<g.end;i+=stride){
     if(finish!==undefined)g.data[i+19]=finish;
@@ -509,8 +568,8 @@ const Solids=(()=>{
    ['court',0,351,100,0,'#8eac43','Front lawns',0,100,100,121],
    ['trees',2,384,100,0,'#467735','Garden walk',0,100,122,100]
   ]},
-  {title:'The Grandmasters',key:'chess',description:'Turned ivory, carved obsidian and a marble board',base:631,parallelFrame:{base:644,elev:25},scale:287,pitch:335,range:34,span:467,elev:33,sky:['#101928','#355465'],light:31,haze:0,focus:'rook',objects:[
-   ['board',0,0,100,0,'#194c49','Marble chessboard'],
+  {title:'The Grandmasters',key:'chess',description:'Turned ivory and carved obsidian on a walnut table',base:631,parallelFrame:{base:644,elev:25},scale:287,pitch:335,range:34,span:467,elev:33,sky:['#101928','#355465'],light:31,haze:0,focus:'rook',objects:[
+   ['table',0,0,100,0,'#3a2618','Walnut table'],
    ['king',-24,-125,93,-11,'#f2d6a4','Ivory kings'],
    ['knight',25,-25,90,-25,'#25354b','Midnight knights'],
    ['rook',-24,75,97,12,'#f8dfb8','Ivory rooks'],
@@ -518,6 +577,15 @@ const Solids=(()=>{
   ]},
   {title:'Garden of Arches',key:'cloister',description:'A vaulted arcade, polished sphere and a walled garden',base:740,parallelFrame:{base:679,elev:22},scale:287,pitch:357,range:35,span:450,elev:28,sky:['#488dc1','#ffe3ac'],light:27,haze:28,focus:'arch',objects:[
    ['ground',0,58,100,0,'#dbc8ab','Mosaic',0,100,100,548],['trees',2,-183,100,0,'#496329','Rear grove',0,100,310,160],['pavilion',0,-152,127],['palace',1,-104,100],['trees',0,-84,100],['court',0,-20,100],['pillar',49,-43,97],['arch',49,60,100],['tree',28,81,118],['trees',4,285,100,0,'#5a7728','Orange grove',0,100,140,100],['ball',-2,120,92,0,'#209588'],['stairs',0,231,100,0,'#e1c495','Stone steps',0,100,60,100]
+  ]},
+  {title:'Glasshouse',key:'glass',description:'Coloured glass in front of gilded rings',base:700,parallelFrame:{base:690,elev:24},scale:287,pitch:345,range:33,span:520,elev:27,sky:['#0f1a2b','#4f7385'],light:35,haze:0,focus:'ball',objects:[
+   ['table',0,0,100,0,'#26333d','Slate table'],
+   ['ring',-5,-170,110,0,'#d8a84e','Gilded rings'],['pillar',24,-110,105,0,'#ff8fb1','Rose glass columns',0,100,100,100,'glass'],
+   ['cube',-26,-35,70,30,'#ffc15e','Amber glass blocks',0,100,100,100,'glass'],['ball',14,30,85,0,'#6fe3d0','Aqua glass spheres',0,100,100,100,'glass'],
+   ['ball',-22,95,35,0,'#e8553f','Coral marbles'],['cone',-12,160,85,0,'#7ab8ff','Blue glass cones',0,100,100,100,'glass']
+  ]},
+  {title:'Iron Crossing',key:'bridge',description:'A rail bridge running into the far haze',base:975,parallelFrame:{base:975,elev:6},scale:335,pitch:335,range:34,span:420,elev:6,sky:['#24456e','#f3c08a'],light:38,haze:72,focus:'bridge',objects:[
+   ['water',0,0,100,0,'#1f3f49','River valley'],['bridge',0,0,100,0,'#80432f','Rail bridge',0,90]
   ]},
   {title:'New sculpture',key:'empty',description:'A blank 3D scene for models and primitives',base:750,scale:320,pitch:325,range:32,span:460,elev:24,sky:['#1c3147','#71979e'],light:35,haze:0,focus:null,objects:[]}
  ];
@@ -536,10 +604,10 @@ const Solids=(()=>{
  }
  function fresh(i=0,viewing='cross'){
   const {title,key,base,scale,pitch,range,span,elev,sky,light,haze,objects}=scenes[i];
-  const s={format:'solid-array-1',title,key,base,scale,pitch,range,span,elev,sky:sky.slice(),light,haze,viewing:'cross',objects:objects.map(a=>part(...a))};
+  const s={format:'solid-array-1',title,key,base,scale,pitch,range,span,elev,sky:sky.slice(),light,haze,viewing:'cross',objects:objects.map(a=>Object.assign(part(...a),{finish:a[11]||'auto'}))};
   setViewing(s,viewing);return s
  }
- return {stride,construct,scenes,fresh,setViewing,catalog,part,clamp,uid};
+ return {stride,CRYSTAL,construct,scenes,fresh,setViewing,catalog,part,clamp,uid};
 })();
 if(typeof module!=='undefined')module.exports=Solids;
 

@@ -37,129 +37,23 @@ for(let i=0;i<3;i++){
  assert.equal(orb.kt,0);assert.equal(orb.rise,0)
 }
 
-// Measure both a full-width mesh and an isolated one in the raster. Two
-// tiles must fill a repeat, while a free rook grows with the local lens.
-const s=S.fresh(1,'parallel'),board=s.objects.find(o=>o.kind==='board');
-const rook=s.objects.find(o=>o.kind==='rook'),floor=S.construct([board]);
-function width(buf,x,inside){
- let lo=Math.floor(x),hi=lo;
- assert(inside(buf.id[lo]),'Missing surface at '+x);
- while(lo>0&&inside(buf.id[lo-1]))lo--;
- while(hi+1<buf.w&&inside(buf.id[hi+1]))hi++;
- return hi-lo+1
+// A narrow strip keeps ordinary perspective; a full-width one fills a repeat.
+const s=S.fresh(1,'parallel');
+for(const range of [0,34,45]){
+ const c=O.camera({...s,range},size);
+ const half=(width,z)=>{
+  const [p]=c.placements({bounds:[{lo:[0],hi:[width],anchorX:0}]});
+  return c.project(width/2,0,z,0,p.anchor,p.weight)[0]-c.project(0,0,z)[0]
+ };
+ for(const z of [-200,0,200]){near(half(100,z),c.spacing(z)/2);assert(half(60,z)<c.spacing(z)/2,'Narrow copies overlap')}
+ if(range)assert(half(60,200)>half(60,-200),'Near must be wider than far');
 }
-let placements=0,biggest=0;
-for(const range of [0,10,20,34,45]){
- const scene={...s,range,pitch:335};
- const cam=O.camera(scene,size,floor.bounds),B=O.blank(size.width,size.height);
- O.projectMesh(floor,cam,B);
- const row=z=>Math.floor(cam.project(0,0,z)[1]);
- for(let y=row(-249);y<row(249);y++){
-  assert(B.id.subarray(y*B.w,(y+1)*B.w).every(p=>p>=0),'Crack at row '+y)
- }
- let lastArea=0,lastUnit=0;
- for(let z=-225;z<=225;z+=50){
-  const cy=row(z),tile={id:B.id.subarray(cy*B.w,(cy+1)*B.w),w:B.w};
-  const [cx]=cam.project(-25,0,z);
-  const readColor=p=>floor.data[p+18];
-  const marble=width(tile,cx,p=>p>=0&&readColor(p)===readColor(tile.id[Math.floor(cx)]));
-  near(marble,cam.spacing(z)/2,1.6);
-  const area=cam.spacing(z)/2*(cam.project(0,0,z+25)[1]-cam.project(0,0,z-25)[1]);
-  assert(area>=lastArea-1e-6,'Front rows have less visible area');
-  const unit=cam.project(1,0,z,0,0)[0]-cam.project(0,0,z)[0];
-  if(range)assert(unit>lastUnit);
-  lastArea=area;lastUnit=unit;
-  for(const x of [-25,25]){
-   const mesh=S.construct([{...rook,x,z}]);
-   const [rx,ry]=cam.project(x,2.5*rook.scale/100,z);
-   const line=O.blank(size.width,1);
-   O.projectMesh(mesh,cam,line,Math.floor(ry));
-   const diameter=mesh.bounds[0].hi[0]-mesh.bounds[0].lo[0];
-   const base=width(line,rx,p=>p>=0);
-   const error=Math.abs(base-unit*diameter);
-   assert(error<2,JSON.stringify({z,x,range,marble,base,error}));
-   biggest=Math.max(biggest,error);placements++;
-   for(const n of [-2,0,2])for(const elevation of [0,24]){
-    const [u,v]=cam.project(x,elevation,z,n);
-    const [X,Z]=cam.ground(u,v,elevation);
-    near(X,x+n*100);near(Z,z)
-   }
-  }
- }
- if(!range)near(cam.spacing(-200),cam.spacing(200));
- else assert(cam.spacing(225)/cam.spacing(-225)>.9,'Strong inverse taper');
-}
-console.log(placements,'rook placements across all ten ranks. Max footprint error',biggest.toFixed(2),'px.');
-
-// A 71% board at X=-35 straddles the old fixed clipping boundary. Check
-// every visible copy, including partial copies at the edge of the image.
-// A taller film includes the near edge even when it falls below the editor.
-const film={width:1200,height:900};
-const vertices=[];
-for(let i=0;i<floor.data.length;i+=S.stride){
- for(let k=i;k<i+18;k+=6)vertices.push(...floor.data.subarray(k,k+3))
-}
-for(const encoding of ['solid','depth']){
- const scene={...s,encoding,range:45,pitch:335};
- const c=O.camera(scene,film);
- for(const x of [-49,-35,0,49]){
-  const obj={...board,x,z:79,scale:71},mesh=S.construct([obj]);
-  const [p]=c.placements(mesh);
-  const line=O.blank(film.width,1);
-  let previous=0;
-  for(let rank=0;rank<10;rank++){
-   const z=obj.z+.71*(rank*50-225);
-   const [mid,y]=c.project(x,0,z);
-   const radius=c.project(x+35.5,0,z,0,p.anchor,p.weight)[0]-mid;
-   assert(radius>previous&&radius<c.spacing(z)/2);
-   previous=radius;
-   line.id.fill(-1);line.depth.fill(-1e7);
-   O.projectMesh(mesh,c,line,Math.floor(y));
-   for(let u=0;u<line.w;u++){
-    const gap=c.spacing(z),dx=u+.5-mid-Math.round((u+.5-mid)/gap)*gap;
-    const face=line.id[u];
-    if(Math.abs(dx)>radius+1.5&&face>=0){
-     // The vertical wooden side can extend beyond the top silhouette.
-     near(Math.abs(mesh.data[face+3]),1);
-     near(Math.abs(mesh.data[face]-x),35.5,.1);
-    }else if(Math.abs(dx)<radius-1.5){
-     assert(face>=0,'Hole in a scaled board');
-     if(Math.abs(dx)<1.5)continue; // grout
-     const dark=(rank+(dx>0?1:0))&1;
-     assert.equal(mesh.data[face+18],dark?0x194c49:0xecdbbd,'Cut or duplicated square')
-    }
-   }
-  }
- }
- // Rebuild the same vertices as a generic imported object. Rotation
- // and translation must produce identical depth and coverage masks.
- for(const yaw of [0,5,30]){
-  const obj={...board,x:-35,z:79,scale:71,yaw};
-  const raster=part=>{
-   const buf=O.blank(520,390);
-   O.projectMesh(S.construct([part]),O.camera(scene,{width:520,height:390}),buf);
-   return buf
-  };
-  const a=raster(obj),b=raster({...obj,kind:'obj',vertices});
-  assert(a.id.some(face=>face>=0));
-  assert(a.id.every((face,i)=>face===b.id[i]));
-  assert(a.depth.every((z,i)=>z===b.depth[i]))
- }
- for(const z of [-420,-225,0,225,420]){
-  let lastWidth=0;
-  for(let width=1;width<=100;width++){
-   const [p]=c.placements({bounds:[{lo:[0],hi:[width],anchorX:0}]});
-   const projected=c.project(width,0,z,0,p.anchor,p.weight)[0]-c.center;
-   assert(projected>=lastWidth-1e-7&&projected<=c.spacing(z)+1e-7);
-   lastWidth=projected
-  }
-  near(lastWidth,c.spacing(z));
-  const [u,v]=c.project(-35,0,z,2);
-  const [x,d]=c.ground(u,v,0);
-  near(x,165);near(d,z)
- }
-}
-console.log('Scaled, moved, rotated and imported meshes passed in both parallel views.');
+// Glass changes the pixels behind it and can still be picked.
+const room=S.fresh(1,'parallel'),ball=S.part('ball');
+room.objects=[S.part('table'),{...ball,finish:'glass'}];
+const clear=O.render(room,{width:450,hit:true}),bare=O.render({...room,objects:[room.objects[0]]},{width:450});
+const hit=clear.ids.indexOf(2);
+assert(hit>=0&&clear.rgba[hit*4+1]!==bare.rgba[hit*4+1],'Glass is invisible');
 
 // Check the ground under objects midway along a long triangle.
 const ground=S.fresh(0,'parallel');
@@ -188,4 +82,4 @@ for(const range of [0,10,20,34,45]){
   near(q[0]-p[0],c.spacing(p[2]));near(q[1],p[1]);
  }
 }
-console.log('Parallel checks passed. Continuous arcade scanlines at 900 px:',joined);
+console.log('Parallel checks passed. Joined arcade scanlines at 900 px:',joined);

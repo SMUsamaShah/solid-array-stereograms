@@ -1,6 +1,6 @@
 'use strict';
 const Optics=(S=>{
-const {clamp,stride}=S,rad=Math.PI/180;
+const {clamp,stride,CRYSTAL}=S,rad=Math.PI/180;
 const lerp=(a,b,t)=>a+(b-a)*t;
 const ease=(a,b,t)=>{t=clamp((t-a)/(b-a),0,1);return t*t*(3-2*t)};
 const rgb=hex=>[parseInt(hex.slice(1,3),16),parseInt(hex.slice(3,5),16),parseInt(hex.slice(5,7),16)];
@@ -18,7 +18,7 @@ function parallelRange(percent){
  const t=2-percent/100,far=2/3,near=t/(1+t);
  return (far-near)/(far+near)
 }
-function camera(s,{width:w,height:h,view='stereo',swing=0,azimuth=32,altitude=28,zoom=1,focus=-1,panX=0,panY=0,natural=false,encoding=s.encoding},bounds=[]){
+function camera(s,{width:w,height:h,view='stereo',swing=0,azimuth=32,altitude=28,zoom=1,focus=-1,panX=0,panY=0,natural=false},bounds=[]){
  let orbit=view==='orbit', solo=orbit&&focus>=0&&!!bounds[focus];
  const parallel=!orbit&&s.viewing==='parallel';
  let x0=0,y0=0,z0=0,scale,hor,kt,focusY,span=s.span;
@@ -40,14 +40,12 @@ function camera(s,{width:w,height:h,view='stereo',swing=0,azimuth=32,altitude=28
   scale=parallel?hor*s.scale/(S.scenes.find(p=>p.key===s.key)?.scale||s.scale):s.scale*.01*Fx;
   focusY=s.base*Fx
  }
- const stereo=parallel&&!natural,continuous=stereo&&encoding==='depth';
+ const stereo=parallel&&!natural;
  const lens=s.range/(200-s.range);
  const projectionKt=parallel?-2*lens/span:kt;
  // The repeat and the solid share a perspective denominator. Choose the
  // numerator so the parallel separation ratio at +/- span/2 is preserved.
  const taper=stereo?2*(lens+range)/(1+lens*range)/span:0;
- const fit=continuous?1-taper*span/2:1;
- if(continuous)scale*=fit;
  // Stop both gradients together outside the working depth range. The
  // smallest repeat in unprojected coordinates is half its nominal width.
  const limit=taper>0 ? .5/taper : Infinity;
@@ -56,17 +54,15 @@ function camera(s,{width:w,height:h,view='stereo',swing=0,azimuth=32,altitude=28
  function placements(mesh){
   if(!stereo)return [];
   return mesh.bounds.map(({lo,hi,anchorX})=>{
-   // Free meshes use the lens at their own pivot. Beyond half a repeat
-   // at mid-depth, linearly interpolate the projected width to one whole
-   // repeat at width 100. The gap closes continuously as a mesh grows.
-   const width=hi[0]-lo[0];
-   const weight=width*fit<=50?1:Math.max(0,(100-width)/(width*(2*fit-1)));
+   // Anything narrower than a repeat keeps ordinary perspective around its
+   // own pivot. Full-width scenery follows the stereo grid so it joins up.
+   const weight=hi[0]-lo[0]<99.9?1:0;
    return {anchor:anchorX,weight}
   })
  }
  function layoutX(x,q,anchor,weight){
   const g=grid(q);
-  return x*g+(x-anchor)*weight*(fit-g)
+  return x*g+(x-anchor)*weight*(1-g)
  }
  function shadowX(x,q,p){
   return p?layoutX(x,q,p.anchor,p.weight)/grid(q):x
@@ -90,7 +86,7 @@ function camera(s,{width:w,height:h,view='stereo',swing=0,azimuth=32,altitude=28
   return [(u-center-swing*.36*Fx*q*inverse(q))*100/spacing(q),Z]
  }
  return {w,h,orbit,solo,x0,y0,z0,scale,hor,kt,projectionKt,parallel:stereo,focusY,center,slant,up,cs,sn,rake,swing:swing*.36*Fx,project,
-         spacing,stereoGap,ground,rise:0,continuous,grid,placements,layoutX,shadowX,taper,fit,inverse,limit}
+         spacing,stereoGap,ground,rise:0,grid,placements,layoutX,shadowX,taper,inverse,limit}
 }
 function salt(x,z){
  let n=(Math.imul(x,1597334677)^Math.imul(z,3812015801))>>>0;
@@ -106,13 +102,13 @@ const grain=new Float32Array(512*512);
 for(let i=0;i<grain.length;i++)grain[i]=salt(i&511,i>>9)-.5;
 const cloudLobes=[[.22,.088,.106,.042],[.15,.109,.128,.03],[.3,.109,.102,.029],[.36,.115,.087,.018],[.21,.127,.22,.011],[.72,.151,.12,.026],[.8,.159,.12,.021],[.65,.159,.08,.018]];
 function background(s,w,h,cam,depth,left,topY){
- let top=rgb(s.sky[0]),bottom=rgb(s.sky[1]),sky=s.haze>0&&!cam.orbit;
- let skyEnd=cam.orbit?1:sky?.36:.85;
+ let top=rgb(s.sky[0]),bottom=rgb(s.sky[1]),deep=s.key==='bridge'&&!cam.orbit,sky=s.haze>0&&!cam.orbit&&!deep;
+ let skyEnd=cam.orbit?1:deep?clamp((cam.focusY+cam.scale*cam.slant/cam.projectionKt)/cam.h,.2,.85):sky?.36:.85;
  let arr=new Uint32Array(w*h);
  if(depth)return arr.fill(0xff000000);
  let pitch=cam.spacing(-s.span*.45);
  for(let y=0;y<h;y++){
-  let v=(y+topY)/cam.h,t=Math.min(1,v/skyEnd);
+  let v=(y+topY)/cam.h,t=Math.min(1,v/skyEnd)**(deep?1.5:1);
   let R=lerp(top[0],bottom[0],t),G=lerp(top[1],bottom[1],t),B=lerp(top[2],bottom[2],t);
   let y0=y*w;
   if(!sky||v>.38){arr.fill((255<<24)|(B<<16)|(G<<8)|R,y0,y0+w);continue}
@@ -152,7 +148,7 @@ function blank(w,h,shadow=false,samples=1){
 }
 // Constant-increment barycentric plane equations. Q is the z test;
 // attribute weights are perspective corrected before interpolation.
-function triangle(B,x0,y0,z0,k0,x1,y1,z1,k1,x2,y2,z2,k2,face,shadow){
+function triangle(B,x0,y0,z0,k0,x1,y1,z1,k1,x2,y2,z2,k2,face,shadow,paint){
  const {w,h,pattern,plane}=B;
  const xmin=Math.min(x0,x1,x2),xmax=Math.max(x0,x1,x2);
  const ymin=Math.min(y0,y1,y2),ymax=Math.max(y0,y1,y2);
@@ -176,7 +172,8 @@ function triangle(B,x0,y0,z0,k0,x1,y1,z1,k1,x2,y2,z2,k2,face,shadow){
      let f=1/(k0+dk1*u+dk2*v);fu*=k1*f;fv*=k2*f
     }
     let z=z0+fu*dz1+fv*dz2;
-    if(z<=B.depth[i])continue;
+    if(z<=B.depth[i]+(paint?.1:0))continue;
+    if(paint){paint(x,y,fu,fv,face);continue}
     B.depth[i]=z;
     if(!shadow){B.u[i]=fu;B.v[i]=fv;B.id[i]=face}
    }
@@ -200,7 +197,7 @@ function makeShadow(mesh,s,cam,light,quality){
  let B=blank(w,h,true);
  const positions=cam.placements(mesh);
  for(let i=0;i<t.length;i+=stride){
-  if(idx>=0&&t[i+20]!==idx+1)continue;
+  if(t[i+19]===CRYSTAL||idx>=0&&t[i+20]!==idx+1)continue;
   // Cast and receive shadows in the same periodic coordinates as the mesh.
   const placement=positions[t[i+20]-1];
   let Y=t[i+1],y=t[i+7],v=t[i+13],
@@ -216,12 +213,13 @@ function makeShadow(mesh,s,cam,light,quality){
  }
  return {map:B.depth,w,h,x0,z0,sc,dx,dz,repeat}
 }
-function projectMesh(mesh,cam,buf,yOffset=0,xOffset=0){
+function projectMesh(mesh,cam,buf,yOffset=0,xOffset=0,paint){
+ // paint: undefined draws everything, null only solids, a function only glass.
  const t=mesh.data,{orbit,solo,scale,hor,cs,sn,x0,y0,z0,slant,up,rake,focusY,swing}=cam;
  const w=buf.w,center=cam.center-xOffset,fy=focusY-yOffset;
  const xy=new Float64Array(12),positions=cam.placements(mesh);
  for(let i=0;i<t.length;i+=stride){
-  if(solo&&t[i+20]!==cam.object+1)continue;
+  if(solo&&t[i+20]!==cam.object+1||paint!==undefined&&(t[i+19]===CRYSTAL)!==!!paint)continue;
   const placement=positions[t[i+20]-1];
   for(let u=i,j=0;u<i+18;u+=6){
    const x=t[u]-x0,y=t[u+1]-y0,z=t[u+2]-z0;
@@ -233,13 +231,13 @@ function projectMesh(mesh,cam,buf,yOffset=0,xOffset=0){
   if(orbit){
    for(let n=solo?0:-1;n<=(solo?0:1);n++){
     let dx=n*hor*100*cs,dy=n*scale*slant*100*sn,dz=n*100*sn;
-    triangle(buf,a+dx,b+dy,d+dz,1,A+dx,B+dy,D+dz,1,X+dx,Y+dy,Z+dz,1,i+n+1,false)
+    triangle(buf,a+dx,b+dy,d+dz,1,A+dx,B+dy,D+dz,1,X+dx,Y+dy,Z+dz,1,i+n+1,false,paint)
    }
   }else{
    if(Math.max(b,B,Y)<0||Math.min(b,B,Y)>=buf.h)continue;
    const dx=cam.spacing(d),DX=cam.spacing(D),tx=cam.spacing(Z);
    const start=Math.ceil(Math.min(-a/dx,-A/DX,-X/tx)),end=Math.floor(Math.max((w-a)/dx,(w-A)/DX,(w-X)/tx));
-   for(let n=start;n<=end;n++)triangle(buf,a+n*dx,b,d,k,A+n*DX,B,D,K,X+n*tx,Y,Z,T,i,false)
+   for(let n=start;n<=end;n++)triangle(buf,a+n*dx,b,d,k,A+n*DX,B,D,K,X+n*tx,Y,Z,T,i,false,paint)
   }
  }
 }
@@ -289,6 +287,7 @@ function shade(buf,scene,cam,mesh,light,sh,opts,output,hit,x0,y0,first,last,regi
  const {depth,id,u,v,w,pattern,plane}=buf,t=mesh.data,{hor,center,scale,slant,up,rake,cs,sn,orbit}=cam;
  const positions=cam.placements(mesh);
  const rough=!!opts.fast,depthOnly=opts.view==='depth',samples=pattern.length;
+ const deep=scene.key==='bridge';
  let step=aoStep(cam),sky=rgb(scene.sky[1]),haze=scene.haze/100,enableFog=!orbit&&haze>.001;
  let lx=light.x,ly=light.y,lz=light.z;
  function surface(index,pair,column,row,X,Y){
@@ -304,9 +303,9 @@ function shade(buf,scene,cam,mesh,light,sh,opts,output,hit,x0,y0,first,last,regi
    let vx=((X-center)*slope-cam.swing)/hor;
    const placement=positions[t[i+20]-1];
    if(placement){
-    const g=cam.grid(q),{anchor,weight}=placement,stretch=g+(cam.fit-g)*weight;
+    const g=cam.grid(q),{anchor,weight}=placement,stretch=g+(1-g)*weight;
     const centerX=((X-center)/cam.inverse(q)-q*cam.swing)/hor;
-    const axis=(centerX-(x-anchor)*weight*cam.fit)/g;
+    const axis=(centerX-(x-anchor)*weight)/g;
     vx=(vx+(q<cam.limit?cam.taper*axis:0))/stretch
    }
    let ex=vx*cs+vz*sn,ey=vy,ez=vz*cs-vx*sn;
@@ -315,7 +314,7 @@ function shade(buf,scene,cam,mesh,light,sh,opts,output,hit,x0,y0,first,last,regi
    nx*=nf;ny*=nf;nz*=nf;
    let col=t[i+18],m=t[i+19],r=col>>16,g=col>>8&255,bl=col&255;
    let dot=nx*lx+ny*ly+nz*lz,ndv=Math.max(0,nx*ex+ny*ey+nz*ez);
-   let shadow=sh&&dot>0?getShadow(sh,cam.shadowX(x,q,placement),y,z,dot):0;
+   let shadow=sh&&dot>0&&m!==16?getShadow(sh,cam.shadowX(x,q,placement),y,z,dot):0;
    let sun=Math.sqrt(Math.max(.001,dot))*(1-shadow*.955);
    let ao=rough?1:ambient(buf,index,column,row,depth[index],step);
    let tex=1;
@@ -340,9 +339,20 @@ function shade(buf,scene,cam,mesh,light,sh,opts,output,hit,x0,y0,first,last,regi
      let amount=(.037/(.036+vein))**1.25;
      if(r>130)tex-=.163*amount;else{r+=44*amount;g+=49*amount;bl+=40*amount}
     }
+    if(m===15){ // weathered paint: rust blooms and rain streaks
+     const close=ease(-1500,0,q),a=noise(x*.11+z*.037,y*.07+z*.029)+.5*noise(x*.6+z*.17,y*.45-z*.11),k=ease(.8,1.15,a)*.75;
+     r+=(112-r)*k;g+=(58-g)*k;bl+=(30-bl)*k;
+     tex=1+((noise(z*.9+x*.9,y*.06)-.5)*.34+jitter*.16)*close
+    }
     if(m===9)tex=1+.09*Math.sin(5*y+1.3*Math.sin(x*.12566)+z)+.075*jitter;
     if(m===8){let s=.6+jitter*.85+grain[(Math.floor(x*.65+z*.4)&511)+((Math.floor(z*2.6)&511)<<9)];
      tex=.95+s*.1;if(s>1.28){r+=97;g+=81;bl+=78}}
+   }
+   if(m===16){ // rippled water mirroring the horizon, more so at a distance
+    const phi=x*.062831853,a=Math.cos(phi)*6,b=Math.sin(phi)*6;
+    const wave=noise(a+z*.018,b+z*.06)+.5*noise(a*3+z*.05,b*3+z*.17)-.75;
+    const k=clamp(.16+ease(200,-3200,q)*.5+wave*ease(-2400,-200,q)*.8,0,.9);
+    r+=(sky[0]*.85-r)*k;g+=(sky[1]*.85-g)*k;bl+=(sky[2]*.9-bl)*k
    }
    let fill=.396+.122*ny;
    if(m===3)fill=.5+.16*ny;
@@ -368,7 +378,10 @@ function shade(buf,scene,cam,mesh,light,sh,opts,output,hit,x0,y0,first,last,regi
     let reflection=(1-ndv)**2*(.15+.85*Math.max(0,ny))*.53;
     rr+=reflection*100;gg+=reflection*136;bb+=reflection*163;
    }
-   if(enableFog){
+   if(enableFog&&deep){
+    const fog=(1-Math.exp(Math.min(0,q+120)/3200))*haze;
+    rr+=(sky[0]*.84-rr)*fog;gg+=(sky[1]*.86-gg)*fog;bb+=(sky[2]*.98-bb)*fog
+   }else if(enableFog){
     let fog=ease(65,-scene.span*.43,q)*haze;
     rr+=((sky[0]*.56+71)-rr)*fog;gg+=((sky[1]*.58+72)-gg)*fog;bb+=(233-bb)*fog
    }
@@ -465,12 +478,29 @@ function* bands(scene,options={}){
  const x0=Math.max(0,left-pad),bw=Math.min(width,left+w+pad)-x0;
  const band=Math.min(h,Math.max(32,Math.floor(2000000/(bw*samples))));
  const buffer=blank(bw,Math.min(height,band+2*pad),false,samples);
+ // Glass tints whatever is behind it, more strongly at grazing angles.
+ const t=mesh.data,ex=cam.up*cam.sn,ey=cam.slant,ez=cam.up*cam.cs,bytes=new Uint8ClampedArray(pixels.buffer);
+ const pane=(start,first,stop)=>(x,y,a,b,face)=>{
+  const col=x+x0-left,row=y+start;
+  if(col<0||col>=w||row<first||row>=stop)return;
+  if(cam.orbit)face-=face%stride;
+  const c=1-a-b,i=face;
+  let nx=t[i+3]*c+t[i+9]*a+t[i+15]*b,ny=t[i+4]*c+t[i+10]*a+t[i+16]*b,nz=t[i+5]*c+t[i+11]*a+t[i+17]*b;
+  const len=Math.hypot(nx,ny,nz)||1;nx/=len;ny/=len;nz/=len;
+  let dot=nx*ex+ny*ey+nz*ez;
+  if(dot<0){nx=-nx;ny=-ny;nz=-nz;dot=-dot}
+  const shine=Math.max(0,(2*dot*nx-ex)*light.x+(2*dot*ny-ey)*light.y+(2*dot*nz-ez)*light.z)**30*230;
+  const alpha=(.2+.65*(1-dot)**2)/samples,out=(row-top)*w+col,p=out*4,rgb=t[i+18];
+  for(let k=0;k<3;k++)bytes[p+k]=bytes[p+k]*(1-alpha)+(rgb>>16-8*k&255)*alpha+shine/samples;
+  if(ids)ids[out]=t[i+20]
+ };
  for(let y=top;y<top+h;y+=band){
   const start=Math.max(0,y-pad),stop=Math.min(y+band,top+h);
   buffer.h=Math.min(height,stop+pad)-start;
   if(y!==top){buffer.depth.fill(-1e7);buffer.id.fill(-1)}
-  projectMesh(mesh,cam,buffer,start,x0);
+  projectMesh(mesh,cam,buffer,start,x0,depth?undefined:null);
   shade(buffer,scene,cam,mesh,light,sh,opt,pixels,ids,x0,start,y-start,stop-start,region);
+  if(!depth)projectMesh(mesh,cam,buffer,start,x0,pane(start,y,stop));
   if(opt.capture)opt.capture(buffer,mesh,cam);
   if(stop<top+h)yield (stop-top)/h
  }

@@ -81,7 +81,7 @@ class Channel{
  constructor(){
   this.worker=null;this.task=null;this.waiting=null;this.rev=-1;
   try{
-   this.worker=new Worker('render-worker.js?v=16');
+   this.worker=new Worker('render-worker.js?v=17');
    this.worker.onmessage=e=>this.complete(e.data);
    this.worker.onerror=e=>{
     e.preventDefault();this.worker?.terminate();this.worker=null;
@@ -171,7 +171,7 @@ function motion(token){
  fill(0)
 }
 function viewOptions(quick){
- return {width:quick?(mode==='orbit'?774:756):1800,view:mode,encoding:scene.encoding,hit:mode!=='wiggle',fast:quick,
+ return {width:quick?(mode==='orbit'?774:756):1800,view:mode,hit:mode!=='wiggle',fast:quick,
   ...orbit,focus:mode==='orbit'&&isolated?scene.objects.indexOf(current()):-1}
 }
 // During a pan the previous tile travels with the sheet. Once motion
@@ -279,11 +279,9 @@ function bindSliders(sel,obj,preview,finish){
 }
 function controls(){
  $('projectName').textContent=scene.title;
- $('viewing').value=scene.viewing==='parallel'&&scene.encoding==='depth'?'depth':scene.viewing;
+ $('viewing').value=scene.viewing;
  $('viewing').onchange=()=>{
-  const choice=$('viewing').value;
-  Solids.setViewing(scene,choice==='cross'?'cross':'parallel');
-  scene.encoding=choice==='depth'?'depth':'solid';
+  Solids.setViewing(scene,$('viewing').value);
   $('starter').hidden=true;
   commit();controls();update()
  };
@@ -354,10 +352,10 @@ function activate(s){
  scene=s;selected=scene.objects.find(o=>o.kind===scenes.find(p=>p.key===scene.key)?.focus)?.id||scene.objects.at(-1)?.id||null;
  zoom=1;panX=0;panY=0;mode='stereo';lastRender=null;
 }
-const preview=(key,viewing,small=false)=>'previews/'+key+(viewing==='parallel'&&key!=='empty'?'-parallel':'')+(small?'-sm':'')+'.webp?v=16';
+const preview=(key,viewing,small=false)=>'previews/'+key+(viewing==='parallel'&&key!=='empty'?'-parallel':'')+(small?'-sm':'')+'.webp?v=17';
 function chooseScene(i){
- const encoding=scene.encoding;activate(fresh(i,scene.viewing));scene.encoding=encoding;modal.close();commit();
- $('starter').hidden=scene.key==='empty'||scene.encoding==='depth';
+ activate(fresh(i,scene.viewing));modal.close();commit();
+ $('starter').hidden=scene.key==='empty';
  if(!$('starter').hidden){$('starter').src=preview(scene.key,scene.viewing);$('starter').alt=scene.title}
  refresh(!$('starter').hidden);
  if(innerWidth<=860)window.scrollTo({top:0,behavior:'smooth'})
@@ -529,7 +527,7 @@ function editForm(object=null){
  show(one?'Shape & finish':'Camera & lighting',
  '<canvas id="modelLook" aria-label="Live '+(one?'model':'scene')+' preview"></canvas>'+
  '<p class="small-note">'+(one?'Drag to inspect the mesh. This does not rotate it in the scene.':'Preview of the full stereogram')+'</p>'+
- (one?'<div class="paintSelect"><label class="field">Base color<input type="color" id="baseColor" value="'+l.color+'"></label><label class="field">Material<div class="select"><select id="finish"><option value="auto">Original</option><option value="polished">Polished</option><option value="matte">Matte</option><option value="marble">Marble</option><option value="metal">Metal</option><option value="gold">Gilded</option></select></div></label></div>':'')+
+ (one?'<div class="paintSelect"><label class="field">Base color<input type="color" id="baseColor" value="'+l.color+'"></label><label class="field">Material<div class="select"><select id="finish"><option value="auto">Original</option><option value="polished">Polished</option><option value="matte">Matte</option><option value="marble">Marble</option><option value="metal">Metal</option><option value="gold">Gilded</option><option value="glass">Glass</option></select></div></label></div>':'')+
  '<div class="picker">'+(one?slider('sx','Width',10,320,l.sx,'%')+slider('sy','Height',10,320,l.sy,'%')+slider('sz','Thickness',10,900,l.sz,'%')+slider('yaw','Turn',-180,180,l.yaw,'°')+slider('tilt','Tilt',-180,180,l.tilt,'°')+slider('roll','Roll',-180,180,l.roll,'°'):
  slider('elev','View angle',6,68,copy.elev,'°')+slider('base','Horizon',180,1100,copy.base)+slider('scale','Vertical scale',100,500,copy.scale,'%')+slider('light','Sun angle',-85,85,copy.light,'°')+slider('haze','Haze',0,85,copy.haze,'%')+slider('span','Depth span',330,1200,copy.span)+
  '<label class="field">Sky<input type="color" id="sky0" value="'+copy.sky[0]+'"></label><label class="field">Horizon color<input type="color" id="sky1" value="'+copy.sky[1]+'"></label>')+'</div>'+
@@ -584,10 +582,9 @@ $('files').onclick=()=>{
  $('open').onclick=()=>{$('projectInput').value='';$('projectInput').click()}
 };
 function validate(s){
- s=Object.fromEntries(['format','title','key','base','scale','pitch','range','span','elev','sky','light','haze','viewing','encoding','otherFrame','objects'].map(k=>[k,s[k]]));
+ s=Object.fromEntries(['format','title','key','base','scale','pitch','range','span','elev','sky','light','haze','viewing','otherFrame','objects'].map(k=>[k,s[k]]));
  const valid=(x,lo,hi)=>Number.isFinite(x)&&x>=lo&&x<=hi;
  s.viewing=s.viewing==='parallel'?'parallel':'cross';
- s.encoding=s.viewing==='parallel'&&s.encoding==='depth'?'depth':'solid';
  const alt=s.otherFrame;
  s.otherFrame=valid(alt?.pitch,165,455)&&valid(alt?.base,180,1100)&&valid(alt?.elev,6,68)?{pitch:alt.pitch,base:alt.base,elev:alt.elev}:undefined;
  const color=v=>typeof v==='string'&&/^#[0-9a-f]{6}$/i.test(v);
@@ -595,7 +592,7 @@ function validate(s){
  for(let [k,min,max] of [['pitch',165,455],['range',0,45],['base',180,1100],['scale',100,500],['elev',6,68],['span',330,1200],['haze',0,85],['light',-85,85]])if(!valid(s[k],min,max))throw Error();
  let ids=new Set();
  for(let l of s.objects){
-  if(typeof l.name!=='string'||typeof l.id!=='string'||ids.has(l.id)||!/^\w+$/.test(l.id)||!color(l.color)||!(l.kind==='obj'||Object.hasOwn(catalog,l.kind))||!['auto','polished','marble','metal','matte','gold'].includes(l.finish))throw Error();
+  if(typeof l.name!=='string'||typeof l.id!=='string'||ids.has(l.id)||!/^\w+$/.test(l.id)||!color(l.color)||!(l.kind==='obj'||Object.hasOwn(catalog,l.kind))||!['auto','polished','marble','metal','matte','gold','glass'].includes(l.finish))throw Error();
   ids.add(l.id);
   for(let [k,min,max] of [['z',-420,420],['x',-50,50],['y',-150,230],['scale',8,250],['sx',10,320],['sy',10,320],['sz',10,900],['yaw',-180,180],['roll',-180,180],['tilt',-180,180]])if(!valid(l[k],min,max))throw Error();
   if(l.kind==='obj'&&(!Array.isArray(l.vertices)||l.vertices.length>900000||l.vertices.length%9||!l.vertices.every(n=>valid(n,-100,100))||l.normals&&(!Array.isArray(l.normals)||l.normals.length!==l.vertices.length||!l.normals.every(n=>valid(n,-1,1)))))throw Error()
@@ -646,7 +643,7 @@ $('export').onclick=()=>{
     if(marks&&kind==='stereo')drawDots(c,jobScene);
     let blob=await new Promise(resolve=>c.toBlob(resolve,'image/png'));if(!blob)throw Error();
     if($('png')!==btn||!modal.open)return;
-    download(blob,name+'-'+(kind==='stereo'&&jobScene.viewing==='parallel'?(jobScene.encoding==='depth'?'parallel-continuous':'parallel'):kind)+'.png');modal.close();say('PNG ready')
+    download(blob,name+'-'+(kind==='stereo'&&jobScene.viewing==='parallel'?'parallel':kind)+'.png');modal.close();say('PNG ready')
    }catch{modal.close();say('Could not render. Try a smaller resolution.')}
   },++detailVersion,progress=>{
    if($('png')===btn&&modal.open)btn.textContent='Rendering '+Math.round(progress*100)+'%'
@@ -655,7 +652,7 @@ $('export').onclick=()=>{
 };
 $('guide').onclick=()=>{
  show('Viewing and building in 3D','<h3>Find the third dot</h3><p>Choose Stereo and show the focus dots. For <strong>Cross-eyed</strong>, focus in front of the picture. For <strong>Parallel</strong>, relax your gaze as if looking through the screen at something far away. Let the two dots become three, then bring the middle one into focus. If the dots stay too far apart, zoom out.</p>'+
- '<p>Both parallel views make nearby pieces look larger. <strong>Parallel · solid</strong> fills more of the frame. <strong>Parallel · continuous</strong> leaves more room for the closest pieces. A full-width board joins across repeats. Reduce its scale to see separate, complete copies.</p>' +
+ '<p>In Parallel, nearby pieces look larger. A full-width table joins across repeats. Anything narrower stays a separate, complete copy in ordinary perspective.</p>' +
  '<p>Each method remembers its own repeat width, angle and horizon. In Parallel, the repeat width is measured at the middle of the scene. Closer details repeat a little more tightly. Start with low depth and increase it once the image comes into focus.</p>'+
  '<h3>Look around a model</h3><p>Tap a tower or a chess piece. Select Orbit 3D and drag to turn it. Object shows the selected mesh. Scene shows three neighbouring sections together. Choose Stereo to return.</p>'+
  '<h3>How the solid array works</h3><p>The 3D world repeats every 100 units along X. Each point on a mesh projects a little differently in every repeat. Your eyes pair neighbouring views. Surfaces that are hidden behind a column in one view can appear through an arch in the next.</p>'+
@@ -673,14 +670,13 @@ async function start(){
  if(preset>=0){
   const view=params.get('view'),range=params.get('range');
   const demo=fresh(preset,view==='parallel'||view==='depth'?'parallel':'cross');
-  if(view==='depth'||(view==='parallel'&&params.get('encoding')==='depth'))demo.encoding='depth';
   if(/^\d{1,2}$/.test(range)&&Number(range)<=45){
    demo.range=Number(range);custom=demo.range!==scenes[preset].range
   }
   activate(demo);try{history.replaceState(null,'',location.pathname)}catch{}
  }
  else try{let data=await readStored();if(data){activate(validate(data));restored=true}}catch{}
- if(restored||custom||scene.key==='empty'||scene.encoding==='depth')$('starter').hidden=true;
+ if(restored||custom||scene.key==='empty')$('starter').hidden=true;
  else{$('starter').src=preview(scene.key,scene.viewing);$('starter').alt=scene.title}
  latest=snapshot(scene);refresh(!$('starter').hidden)
 }
