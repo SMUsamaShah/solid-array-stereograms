@@ -26,7 +26,7 @@ $('export').setAttribute('aria-label','Export stereogram');
 const escapeText=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
 const art=$('art'),area=$('area'),modal=$('modal'),ins=$('inspector');
 const {clamp:limit,uid,catalog,scenes,part,fresh}=Solids;
-const W=1800,H=1100,makeCanvas=(w,h)=>Object.assign(document.createElement('canvas'),{width:w,height:h});
+const W=1800,H=1100,MAX_DEPTH=90,makeCanvas=(w,h)=>Object.assign(document.createElement('canvas'),{width:w,height:h});
 let scene=fresh(0),selected=scene.objects.find(o=>o.kind==='eiffel').id;
 let mode='stereo',zoom=1,panX=0,panY=0,focus=false,drag=null,tipTimer,lastRender;
 let orbit={azimuth:34,altitude:26,zoom:1,panX:0,panY:0},isolated=true;
@@ -286,7 +286,7 @@ function controls(){
   commit();controls();update()
  };
  $('pitch').innerHTML=slider('pitch','Repeat width',165,455,scene.pitch,' px');
- $('range').innerHTML=slider('range','Depth range',0,45,scene.range,'%');
+ $('range').innerHTML=slider('range','Depth range',0,MAX_DEPTH,scene.range,'%');
  bindSliders('#controls',scene,()=>update(true),()=>{commit();update()})
 }
 function thumbnail(kind){
@@ -549,10 +549,10 @@ function editForm(object=null){
   let token=++detailVersion;rev=token;
   clearTimeout(timer);
   detailChannel??=new Channel();
-  let opts={width:draft?432:864,height:one?(draft?192:384):(draft?264:528),view:one?'orbit':'stereo',azimuth:az,altitude:alt,focus:one?copy.objects.indexOf(l):-1,fast:draft};
-  if(!one){opts.fast=false;if(draft)opts.samples=1}
+  const fine=one&&!draft;
+  let opts={width:fine?864:432,height:one?(fine?384:192):264,view:one?'orbit':'stereo',azimuth:az,altitude:alt,focus:one?copy.objects.indexOf(l):-1,fast:!fine};
   detailChannel.run(copy,opts,res=>{if($('modelLook')===canvas&&modal.open)showPixels(res,canvas)},token);
-  if(draft)timer=setTimeout(()=>{if(token===rev&&modal.open&&$('modelLook')===canvas)display(false)},170)
+  if(one&&draft)timer=setTimeout(()=>{if(token===rev&&modal.open&&$('modelLook')===canvas)display(false)},170)
  }
  function init(){
   if(one){
@@ -600,7 +600,7 @@ function validate(s){
  s.otherFrame=valid(alt?.pitch,165,455)&&valid(alt?.base,180,1100)&&valid(alt?.elev,2,68)?{pitch:alt.pitch,base:alt.base,elev:alt.elev}:undefined;
  const color=v=>typeof v==='string'&&/^#[0-9a-f]{6}$/i.test(v);
  if(s.format!=='solid-array-1'||!scenes.some(a=>a.key===s.key)||typeof s.title!=='string'||!Array.isArray(s.sky)||s.sky.length!==2||!s.sky.every(color)||!Array.isArray(s.objects))throw Error();
- for(let [k,min,max] of [['pitch',165,455],['range',0,45],['base',180,1100],['scale',100,500],['elev',2,68],['span',330,1200],['haze',0,85],['light',-85,85]])if(!valid(s[k],min,max))throw Error();
+ for(let [k,min,max] of [['pitch',165,455],['range',0,MAX_DEPTH],['base',180,1100],['scale',100,500],['elev',2,68],['span',330,1200],['haze',0,85],['light',-85,85]])if(!valid(s[k],min,max))throw Error();
  let ids=new Set();
  for(let l of s.objects){
   if(typeof l.name!=='string'||typeof l.id!=='string'||ids.has(l.id)||!/^\w+$/.test(l.id)||!color(l.color)||!(l.kind==='obj'||Object.hasOwn(catalog,l.kind))||!['auto','polished','marble','metal','matte','gold','glass'].includes(l.finish))throw Error();
@@ -682,7 +682,7 @@ async function start(){
  if(preset>=0){
   const view=params.get('view'),range=params.get('range');
   const demo=fresh(preset,view==='parallel'||view==='depth'?'parallel':'cross');
-  if(/^\d{1,2}$/.test(range)&&Number(range)<=45){
+  if(/^\d{1,2}$/.test(range)&&Number(range)<=MAX_DEPTH){
    demo.range=Number(range);custom=demo.range!==scenes[preset].range
   }
   activate(demo);try{history.replaceState(null,'',location.pathname)}catch{}

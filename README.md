@@ -45,7 +45,7 @@ Select the current scene title to open the gallery. Search **Add object** by obj
 | [Iron Crossing](http://localhost:8000/?scene=bridge&view=parallel) | Steel portals and a railway deck above the river |
 | [Paris Courtyards](http://localhost:8000/?scene=paris&view=parallel) | Glazed windows with recessed rooms and open sightlines |
 
-Remove `&view=parallel` for the Cross-eyed version. Append `&range=45` to start at maximum depth. In Parallel, look through the scene until the middle dot comes into focus. Zoom out if the dots are too far apart.
+Remove `&view=parallel` for the Cross-eyed version. The depth slider runs from 0% to 90%. Append `&range=90` to start at maximum depth. In Parallel, look through the scene until the middle dot comes into focus. Zoom out if the dots are too far apart.
 
 A repeat is 100 model units wide. In Parallel, narrower objects keep ordinary perspective around their pivots. Continuous scenery follows the stereo spacing to meet its neighbours. The chess preset uses a walnut table. The original marble board is available separately.
 
