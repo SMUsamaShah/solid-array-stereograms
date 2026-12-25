@@ -81,7 +81,7 @@ class Channel{
  constructor(){
   this.worker=null;this.task=null;this.waiting=null;this.rev=-1;
   try{
-   this.worker=new Worker('render-worker.js?v=17');
+   this.worker=new Worker('render-worker.js?v=18');
    this.worker.onmessage=e=>this.complete(e.data);
    this.worker.onerror=e=>{
     e.preventDefault();this.worker?.terminate();this.worker=null;
@@ -290,7 +290,7 @@ function controls(){
  bindSliders('#controls',scene,()=>update(true),()=>{commit();update()})
 }
 function thumbnail(kind){
- return Object.hasOwn(catalog,kind)?'<img alt="" class="thumb" src="previews/'+kind+'.webp">':'<span class="thumb objIcon">'+icon('cube')+'</span>'
+ return Object.hasOwn(catalog,kind)?'<img alt="" class="thumb" src="previews/'+(kind==='bridge'?'rail-bridge':kind)+'.webp?v=18">':'<span class="thumb objIcon">'+icon('cube')+'</span>'
 }
 function list(){
  let items=$('list'),old=items.scrollTop;items.replaceChildren();$('total').textContent=scene.objects.length;
@@ -352,7 +352,7 @@ function activate(s){
  scene=s;selected=scene.objects.find(o=>o.kind===scenes.find(p=>p.key===scene.key)?.focus)?.id||scene.objects.at(-1)?.id||null;
  zoom=1;panX=0;panY=0;mode='stereo';lastRender=null;
 }
-const preview=(key,viewing,small=false)=>'previews/'+key+(viewing==='parallel'&&key!=='empty'?'-parallel':'')+(small?'-sm':'')+'.webp?v=17';
+const preview=(key,viewing,small=false)=>'previews/'+key+(viewing==='parallel'&&key!=='empty'?'-parallel':'')+(small?'-sm':'')+'.webp?v=18';
 function chooseScene(i){
  activate(fresh(i,scene.viewing));modal.close();commit();
  $('starter').hidden=scene.key==='empty';
@@ -481,24 +481,35 @@ modal.onclick=e=>{if(e.target===modal)cancelDialog()};
 const classic='<a class="flavor" href="layers.html">'+icon('layers')+'Open the original 2D layer editor</a>';
 $('scenes').onclick=()=>{
  show('3D scenes','<p class="hint">Choose a new scene. Undo returns to your current one.</p><div id="choices"></div>'+classic);
- scenes.forEach((p,i)=>{
+ const featured=['tide','abyss','aurora'];
+ const order=[...featured.map(key=>scenes.find(p=>p.key===key)),...scenes.filter(p=>!featured.includes(p.key))];
+ order.forEach(p=>{
   let b=document.createElement('button');b.className='card';
+  if(p.key===scene.key)b.setAttribute('aria-current','true');
   b.innerHTML='<img class="thumb" alt="" src="'+preview(p.key,scene.viewing,true)+'"><div><strong>'+p.title+'</strong><span class="muted">'+p.description+'</span></div>';
-  b.onclick=()=>chooseScene(i);$('choices').append(b)
+  b.onclick=()=>chooseScene(scenes.indexOf(p));$('choices').append(b)
  })
 };
 function proposed(kind){
  let l=current(),x=l?wrap(l.x+32):0,z=l?limit(l.z+33,-315,310):0;
- if(['ground','board','court','river'].includes(kind))return part(kind,0,0);
+ if(['ground','board','court','river','lagoon','quay','bed','reef','snowpeak','ruins','shores','skyway','clouds'].includes(kind))return part(kind,0,0);
  if(kind==='wing'||kind==='arch'||kind==='palace')x=0;
  return part(kind,x,z)
 }
 function openCatalog(){
- show('Add a 3D object','<button class="outline wide import" id="upload">'+icon('upload')+'Import OBJ or GLB</button><p class="hint">Local mesh geometry only. Use uncompressed models up to 100,000 triangles. Apply a finish in the editor.</p><div class="library"></div>');
+ show('Add a 3D object','<button class="outline wide import" id="upload">'+icon('upload')+'Import OBJ or GLB</button><p class="hint">Local mesh geometry only. Use uncompressed models up to 100,000 triangles. Apply a finish in the editor.</p><input id="findModel" class="textInput" type="search" autocomplete="off" aria-label="Search objects" placeholder="Search objects or scenes"><div class="library"></div><p id="noMatches" hidden>No matching objects.</p>');
  $('upload').onclick=()=>{$('meshInput').value='';$('meshInput').click()};
+ const library=modal.querySelector('.library');
  for(let [kind,[name]] of Object.entries(catalog)){
   let b=document.createElement('button');b.innerHTML=thumbnail(kind)+name;
-  b.onclick=()=>addObject(proposed(kind));document.querySelector('.library').append(b)
+  const presets=scenes.filter(p=>p.objects.some(o=>o[0]===kind));
+  b.dataset.terms=[name,kind,...presets.map(p=>p.title),...presets.flatMap(p=>p.objects.filter(o=>o[0]===kind).map(o=>o[6]))].join(' ').toLowerCase();
+  b.onclick=()=>addObject(proposed(kind));library.append(b)
+ }
+ $('findModel').oninput=e=>{
+  let count=0,query=e.target.value.toLowerCase().trim();
+  for(let b of library.children){b.hidden=!b.dataset.terms.includes(query);if(!b.hidden)count++}
+  $('noMatches').hidden=count!==0
  }
 }
 $('add').onclick=openCatalog;
@@ -529,7 +540,7 @@ function editForm(object=null){
  '<p class="small-note">'+(one?'Drag to inspect the mesh. This does not rotate it in the scene.':'Preview of the full stereogram')+'</p>'+
  (one?'<div class="paintSelect"><label class="field">Base color<input type="color" id="baseColor" value="'+l.color+'"></label><label class="field">Material<div class="select"><select id="finish"><option value="auto">Original</option><option value="polished">Polished</option><option value="matte">Matte</option><option value="marble">Marble</option><option value="metal">Metal</option><option value="gold">Gilded</option><option value="glass">Glass</option></select></div></label></div>':'')+
  '<div class="picker">'+(one?slider('sx','Width',10,320,l.sx,'%')+slider('sy','Height',10,320,l.sy,'%')+slider('sz','Thickness',10,900,l.sz,'%')+slider('yaw','Turn',-180,180,l.yaw,'°')+slider('tilt','Tilt',-180,180,l.tilt,'°')+slider('roll','Roll',-180,180,l.roll,'°'):
- slider('elev','View angle',6,68,copy.elev,'°')+slider('base','Horizon',180,1100,copy.base)+slider('scale','Vertical scale',100,500,copy.scale,'%')+slider('light','Sun angle',-85,85,copy.light,'°')+slider('haze','Haze',0,85,copy.haze,'%')+slider('span','Depth span',330,1200,copy.span)+
+ slider('elev','View angle',2,68,copy.elev,'°')+slider('base','Horizon',180,1100,copy.base)+slider('scale','Vertical scale',100,500,copy.scale,'%')+slider('light','Sun angle',-85,85,copy.light,'°')+slider('haze','Haze',0,85,copy.haze,'%')+slider('span','Depth span',330,1200,copy.span)+
  '<label class="field">Sky<input type="color" id="sky0" value="'+copy.sky[0]+'"></label><label class="field">Horizon color<input type="color" id="sky1" value="'+copy.sky[1]+'"></label>')+'</div>'+
  '<div class="actions"><button id="revert" class="outline">Reset</button><div class="spacer"></div><button id="cancel">Cancel</button><button id="apply" class="primary">Apply</button></div>');
  let canvas=$('modelLook'),az=28,alt=23,point,timer,rev=0;
@@ -586,10 +597,10 @@ function validate(s){
  const valid=(x,lo,hi)=>Number.isFinite(x)&&x>=lo&&x<=hi;
  s.viewing=s.viewing==='parallel'?'parallel':'cross';
  const alt=s.otherFrame;
- s.otherFrame=valid(alt?.pitch,165,455)&&valid(alt?.base,180,1100)&&valid(alt?.elev,6,68)?{pitch:alt.pitch,base:alt.base,elev:alt.elev}:undefined;
+ s.otherFrame=valid(alt?.pitch,165,455)&&valid(alt?.base,180,1100)&&valid(alt?.elev,2,68)?{pitch:alt.pitch,base:alt.base,elev:alt.elev}:undefined;
  const color=v=>typeof v==='string'&&/^#[0-9a-f]{6}$/i.test(v);
  if(s.format!=='solid-array-1'||!scenes.some(a=>a.key===s.key)||typeof s.title!=='string'||!Array.isArray(s.sky)||s.sky.length!==2||!s.sky.every(color)||!Array.isArray(s.objects))throw Error();
- for(let [k,min,max] of [['pitch',165,455],['range',0,45],['base',180,1100],['scale',100,500],['elev',6,68],['span',330,1200],['haze',0,85],['light',-85,85]])if(!valid(s[k],min,max))throw Error();
+ for(let [k,min,max] of [['pitch',165,455],['range',0,45],['base',180,1100],['scale',100,500],['elev',2,68],['span',330,1200],['haze',0,85],['light',-85,85]])if(!valid(s[k],min,max))throw Error();
  let ids=new Set();
  for(let l of s.objects){
   if(typeof l.name!=='string'||typeof l.id!=='string'||ids.has(l.id)||!/^\w+$/.test(l.id)||!color(l.color)||!(l.kind==='obj'||Object.hasOwn(catalog,l.kind))||!['auto','polished','marble','metal','matte','gold','glass'].includes(l.finish))throw Error();
@@ -659,6 +670,7 @@ $('guide').onclick=()=>{
  '<p>At ground level, corresponding points in neighbouring repeats are '+Math.round(Optics.period(scene,-140))+' pixels apart at Z = −140 and '+Math.round(Optics.period(scene,140))+' pixels apart at Z = 140 in an 1800 px export.</p>'+
  '<h3>Build a scene</h3><p>Add a mesh or import an OBJ or uncompressed GLB. Drag on the stereogram to move an object along the ground. Height moves it up. Positive Z brings it closer. Shape & finish adjusts the three physical dimensions and materials.</p>'+
  '<p>For a continuous wall, set the façade to its original width and rotation. Its ends line up with the next copy. Position a second façade behind it and add a connecting wing to form a courtyard.</p>'+
+ '<h3>Glass</h3><p>Open Shape &amp; finish to turn a whole object into tinted glass. For models with glass details, such as the palace or submersible, choose Original to keep just the windows transparent. The depth map shows the nearest surface, including glass.</p>'+
  '<h3>See fine details</h3><p>Pause after zooming or panning to let the visible area sharpen. Stereo and Orbit use 4× anti-aliasing after you finish editing. Choose 8× in Export for the finest edges. Higher resolutions and more samples take longer.</p>'+
  '<h3>Fine-tune</h3><p>Depth shows the nearest visible surface in each pixel. Wiggle shifts the viewpoint. Camera & light changes the viewing angle, framing and shadows. A smaller depth span concentrates the effect around the centre. If you see double, reduce Depth range.</p>'+
  '<p class="hint">F toggles full screen. O switches between Orbit and Stereo. Ctrl or ⌘ with Z undoes, Shift Z redoes and S saves a copy.</p>'+classic)

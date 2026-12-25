@@ -111,3 +111,29 @@ button.active,button:hover.active{background:#243d36;color:var(--accent);border-
  #controls .method select{padding-right:24px}
  #controls .slider .between{display:flex;justify-content:space-between;align-items:center}
 }
+
+/* Keep a complete row of scenes in view while browsing the collection. */
+#modal:has(#choices){width:min(910px,95vw)}
+#choices{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
+#modal #choices .card{padding:0;gap:0;align-items:stretch;flex-direction:column;overflow:hidden;min-width:0;background:#24262d;border:1px solid #383c45;border-radius:10px}
+#modal #choices .card:hover{background:#2d3039;border-color:#78928f}
+#modal #choices .card[aria-current]{border-color:var(--accent)}
+#modal #choices .card .thumb{width:100%;height:auto;border-radius:0}
+#choices .card>div{padding:11px 13px 13px;line-height:1.32}
+#choices .card .muted{font-size:.84rem}
+#modal:has(#findModel){width:min(740px,95vw)}
+#modal .library{grid-template-columns:repeat(auto-fit,minmax(min(115px,100%),1fr))}
+#modal .library button{max-width:200px;white-space:normal}
+#modal .library button[hidden]{display:none}
+#findModel{width:100%;margin:0 0 14px}
+@media(max-width:700px){
+ #choices{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+ #choices .card>div{padding:9px}
+ #modal #choices .muted{font-size:.8rem}
+ #modal .library{grid-template-columns:repeat(3,minmax(0,1fr))}
+}
+@media(max-width:460px){
+ #modal #choices .muted{display:none}
+ #modal #choices .card strong{margin:0;font-size:.89rem}
+ #choices .card>div{padding:10px 7px}
+}

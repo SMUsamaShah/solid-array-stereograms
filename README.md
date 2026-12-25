@@ -16,6 +16,7 @@ Open `http://localhost:8000/` in a browser. The studio uses a Web Worker for ren
 
 - `index.html` and `studio.js` contain the solid scene editor and its interface.
 - `mesh.js` contains the built-in 3D models and starter scenes.
+- `worlds.js` provides the geometry and presets for Lantern Tide, The Coral Vault and Port Aurora. The page and worker both load it before `mesh.js`.
 - `optics.js` contains the camera, projection, rasterization, and stereo rendering code.
 - `render-worker.js` runs the renderer in a worker.
 - `layers.html`, `app.js`, `engine.js`, and `art.js` contain the earlier layer editor and renderer.
@@ -32,40 +33,33 @@ The original file layout remains available in the historical commits.
 
 The preview and render scripts use the optional Node.js package `sharp`.
 
-## Parallel viewing
+## Exploring the scenes
 
-Choose **Parallel · continuous** under Viewing method. If you are running the
-local server, [open the chess scene at 45% depth](http://localhost:8000/?scene=chess&view=parallel&encoding=depth&range=45).
-Look through the picture and bring the two guide dots together. Reduce the
-display size if the dots are too far apart.
+Select the current scene title to open the gallery. Search **Add object** by object or scene name to reuse a model. **Orbit 3D** lets you inspect a single model or the whole scene.
 
-Both parallel views use the same perspective for nearby and distant pieces.
-**Solid** fills more of the frame. **Continuous** scales the scene to give
-pieces on the front rank more room. At 45% depth, the front rook in the
-example below is about 1.76 times as wide as the identical rear rook.
+| Scene | Details to look for |
+| --- | --- |
+| [Lantern Tide](http://localhost:8000/?scene=tide&view=parallel) | A five-storey pagoda and flowering cherries behind a floating torii |
+| [The Coral Vault](http://localhost:8000/?scene=abyss&view=parallel) | A glass observation pod, moon jellies and shoals between submerged arches |
+| [Port Aurora](http://localhost:8000/?scene=aurora&view=parallel) | Airships, floating windmills, waterfalls and rope footbridges |
+| [Iron Crossing](http://localhost:8000/?scene=bridge&view=parallel) | Steel portals and a railway deck above the river |
+| [Paris Courtyards](http://localhost:8000/?scene=paris&view=parallel) | Glazed windows with recessed rooms and open sightlines |
 
-The renderer positions each copy using the mesh's pivot. Moving an object
-past the edge of a repeat keeps all its triangles together. A smaller board
-leaves space between copies. At full width, one dark square and one light
-square fill a repeat. Parallel viewing puts the foreground repeats closer
-together, so these connected rows grow taller and a little narrower.
+Remove `&view=parallel` for the Cross-eyed version. Append `&range=45` to start at maximum depth. In Parallel, look through the scene until the middle dot comes into focus. Zoom out if the dots are too far apart.
 
-The same rule applies to built-in and imported models. Each vertex's
-depth sets the distance to the next copy. As a mesh grows beyond half a
-repeat at mid-depth, its projected width approaches the space between
-copies. A mesh 100 units wide fills that space. A depth buffer resolves
-which surfaces are visible in each repeat.
+A repeat is 100 model units wide. In Parallel, narrower objects keep ordinary perspective around their pivots. Continuous scenery follows the stereo spacing to meet its neighbours. The chess preset uses a walnut table. The original marble board is available separately.
 
-- [Chess at maximum depth](examples/chess-depth-texture.png)
-- [Identical rooks on the first and last ranks](examples/chess-rooks-45.png)
-- [Board at 71% scale, X −35 and Z 79 in Solid](examples/chess-board-71-solid.png)
-- [The same board in Continuous](examples/chess-board-71-continuous.png)
-- [Ordinary perspective reference](examples/chess-continuous-reference.png)
+The **Glass** finish applies to the whole mesh. Select **Original** to preserve mixed materials such as clear windows set into solid stone. Glass uses tinted transmission, angle-dependent reflections and up to eight depth-sorted interfaces per sample. It does not simulate refraction. Picking and the depth map include the nearest glass surface.
 
-Saved scenes from the earlier depth texture experiment load in continuous
-mode using the same `encoding: "depth"` setting. **Parallel · solid** and
-**Cross-eyed** remain available.
+## Tests and preview generation
 
-Run `node tests/parallel.cjs` and `node tests/depth-stereo.cjs` for the
-projection and rendering checks. Use `node tests/chess-examples.cjs` with
-`sharp` installed to regenerate the four parallel PNGs.
+Run from the repository root with Node.js.
+
+```sh
+node tests/geometry.cjs
+node tests/parallel.cjs
+node tests/quality.cjs
+node tests/worlds.cjs
+```
+
+With `sharp` installed, run `node tests/previews.cjs` to generate all previews. Pass scene keys or `models` to update a subset, for example `node tests/previews.cjs bridge paris models`. The bridge has a separate palette thumbnail so generating model icons keeps its full-size scene preview intact.

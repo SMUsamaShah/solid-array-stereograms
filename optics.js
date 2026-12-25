@@ -104,6 +104,9 @@ const cloudLobes=[[.22,.088,.106,.042],[.15,.109,.128,.03],[.3,.109,.102,.029],[
 function background(s,w,h,cam,depth,left,topY){
  let top=rgb(s.sky[0]),bottom=rgb(s.sky[1]),deep=s.key==='bridge'&&!cam.orbit,sky=s.haze>0&&!cam.orbit&&!deep;
  let skyEnd=cam.orbit?1:deep?clamp((cam.focusY+cam.scale*cam.slant/cam.projectionKt)/cam.h,.2,.85):sky?.36:.85;
+ const dusk=s.key==='tide'&&!cam.orbit;
+ if(dusk)skyEnd=.32;
+ if(s.key==='aurora'&&!cam.orbit)skyEnd=.78;
  let arr=new Uint32Array(w*h);
  if(depth)return arr.fill(0xff000000);
  let pitch=cam.spacing(-s.span*.45);
@@ -111,6 +114,40 @@ function background(s,w,h,cam,depth,left,topY){
   let v=(y+topY)/cam.h,t=Math.min(1,v/skyEnd)**(deep?1.5:1);
   let R=lerp(top[0],bottom[0],t),G=lerp(top[1],bottom[1],t),B=lerp(top[2],bottom[2],t);
   let y0=y*w;
+  if(s.key==='aurora'&&!cam.orbit){
+   const v1=ease(0,.57,v),v2=ease(.57,1,v);
+   R=lerp(lerp(top[0],139,v1),bottom[0],v2);G=lerp(lerp(top[1],211,v1),bottom[1],v2);
+   B=lerp(lerp(top[2],241,v1),bottom[2],v2)
+  }
+  if(s.key==='abyss'&&!cam.orbit){
+   // Soft shafts and flecks travel with the far repeat.
+   const n=Math.min(640,Math.max(2,Math.ceil(pitch))),cycle=new Uint32Array(n);
+   for(let i=0;i<n;i++){
+    const a=i*2*Math.PI/n-1.85*v,x=Math.cos(a),z=Math.sin(a);
+    const rays=noise(x*4,z*4)*.8+.4*noise(x*14,z*14)+.21*noise(x*31,z*31);
+    const wave=noise(x*4+v*6,z*4+v*74),sun=ease(.48,1.24,rays);
+    const k=48*sun*(1-v)**3+73*wave*ease(.09,0,v);
+    const plankton=grain[(i+((y+topY)<<9))&262143]>.498?51:0;
+    const d=Math.exp(-4.6*v)*(.82+.42*sun)+plankton/160;
+    cycle[i]=0xff000000|Math.min(255,6+top[0]*d+k*1.41)|Math.min(255,29+top[1]*d+k*.7)<<8|Math.min(255,65+top[2]*d+k*.45)<<16
+   }
+   for(let x=0;x<w;x++)arr[y0+x]=cycle[Math.floor(((left+x-cam.w/2+swingSky(cam))/pitch+80)%1*n)];
+   continue
+  }
+  if(deep||dusk){
+   const u=clamp(v/skyEnd,0,1);
+   // Small, horizontal, periodic wisps. Sample them once per repeat.
+   const n=Math.min(600,Math.max(2,Math.ceil(pitch))),cycle=new Uint32Array(n);
+   for(let i=0;i<n;i++){
+    let a=i*2*Math.PI/n,x=Math.cos(a),z=Math.sin(a);
+    const stratus=.58*noise(x*.73+v*15,z*.73+v*56)+.31*noise(2*x+v*59,2*z+v*151)+.11*noise(x*4+v*109,z*4+v*274);
+    let k=ease(.49,.79,stratus)*ease(0,.25,u)*ease(1.1,.68,u),warm=dusk?Math.sin(u*Math.PI):0;
+    let r=lerp(R,255,k*.59)+warm*48,g=lerp(G,191,k*.54)-warm*20,b=lerp(B,168,k*.48)+warm*4;
+    cycle[i]=0xff000000|Math.min(255,r)|Math.min(255,g)<<8|Math.min(255,b)<<16
+   }
+   for(let x=0;x<w;x++)arr[y0+x]=cycle[Math.floor(((left+x-cam.w/2+swingSky(cam))/pitch+80)%1*n)];
+   continue
+  }
   if(!sky||v>.38){arr.fill((255<<24)|(B<<16)|(G<<8)|R,y0,y0+w);continue}
   // Periodic atmospheric light and faint cirrus behind the horizon.
   let n=Math.min(420,Math.max(2,Math.ceil(pitch)+1)),row=new Float32Array(n);
@@ -172,8 +209,8 @@ function triangle(B,x0,y0,z0,k0,x1,y1,z1,k1,x2,y2,z2,k2,face,shadow,paint){
      let f=1/(k0+dk1*u+dk2*v);fu*=k1*f;fv*=k2*f
     }
     let z=z0+fu*dz1+fv*dz2;
-    if(z<=B.depth[i]+(paint?.1:0))continue;
-    if(paint){paint(x,y,fu,fv,face);continue}
+    if(z<=B.depth[i]+(paint?.0001:0))continue;
+    if(paint){paint(x,y,fu,fv,face,i,z);continue}
     B.depth[i]=z;
     if(!shadow){B.u[i]=fu;B.v[i]=fv;B.id[i]=face}
    }
@@ -283,7 +320,80 @@ for(let i=0;i<encoded.length;i++){
  encoded[i]=Math.round(255*(x<=.0031308?x*12.92:1.055*x**(1/2.4)-.055))
 }
 function aoStep(cam){return clamp(Math.round(cam.scale*1.12),1,9)}
-function shade(buf,scene,cam,mesh,light,sh,opts,output,hit,x0,y0,first,last,region){
+// A sparse, depth-sorted list per covered AA sample. A sheet shared by two
+// triangles contributes once. Keep the nearest eight interfaces in dense
+// or imported meshes, so stacks of nearly coincident panes stay bounded.
+function glazing(buffer,cam,mesh,light,scene){
+ const t=mesh.data,head=new Int32Array(buffer.depth.length);
+ const placements=cam.placements(mesh),sky=rgb(scene.sky[0]),sun=rgb(scene.sky[1]);
+ const layers=8;
+ let next=new Int32Array(4096),depth=new Float32Array(4096),color=new Uint32Array(4096),part=new Uint16Array(4096);
+ let count=0;
+ function grow(a){const b=new a.constructor(a.length*2);b.set(a);return b}
+ function insert(sample,z,co,id){
+  let p=head[sample],last=0,n=0;
+  while(p&&depth[p]>z+.0001){
+   if(++n===layers)return;
+   last=p;p=next[p]
+  }
+  if(p&&Math.abs(depth[p]-z)<=.0001)return;
+  // A full list reuses its last slot, even if the input is back-to-front.
+  let end=p,prev=last,slot;
+  while(end&&++n<layers){prev=end;end=next[end]}
+  if(end){slot=end;next[prev]=0;if(p===end)p=0}
+  else{
+   if(++count>=next.length){next=grow(next);depth=grow(depth);color=grow(color);part=grow(part)}
+   slot=count
+  }
+  color[slot]=co;part[slot]=id;depth[slot]=z;next[slot]=p;
+  if(last)next[last]=slot;else head[sample]=slot
+ }
+ function raster(start,first,stop,x0,region){
+  head.fill(0);count=0;
+  const {hor,slant,up,rake,cs,sn,swing,scale}=cam;
+  return (x,y,a,b,face,index,q)=>{
+   const X=x+x0,Y=y+start;
+   if(X<region.left||X>=region.left+region.width||Y<first||Y>=stop)return;
+   const i=cam.orbit?face-face%stride:face,c=1-a-b;
+   let nx=t[i+3]*c+t[i+9]*a+t[i+15]*b,ny=t[i+4]*c+t[i+10]*a+t[i+16]*b,nz=t[i+5]*c+t[i+11]*a+t[i+17]*b;
+   const nf=1/(Math.sqrt(nx*nx+ny*ny+nz*nz)||1);nx*=nf;ny*=nf;nz*=nf;
+   const slope=q<cam.limit?cam.projectionKt:0;
+   let vy=(slant-slope*(Y+.5-cam.focusY)/scale)/(up+slant*rake),vz=1-rake*vy;
+   let vx=((X+.5-cam.center)*slope-swing)/hor;
+   const placement=placements[t[i+20]-1];
+   if(placement){
+    const g=cam.grid(q),{anchor,weight}=placement;
+    const px=t[i]*c+t[i+6]*a+t[i+12]*b;
+    const axis=(((X+.5-cam.center)/cam.inverse(q)-q*swing)/hor-(px-anchor)*weight)/g;
+    vx=(vx+(q<cam.limit?cam.taper*axis:0))/(g+(1-g)*weight)
+   }
+   const f=1/Math.sqrt(vx*vx+vy*vy+vz*vz),ex=(vx*cs+vz*sn)*f,ey=vy*f,ez=(vz*cs-vx*sn)*f;
+   const dot=nx*ex+ny*ey+nz*ez,rx=2*dot*nx-ex,ry=2*dot*ny-ey,rz=2*dot*nz-ez;
+   const rim=(1-Math.min(1,Math.abs(dot)))**3;
+   const spec=Math.max(0,rx*light.x+ry*light.y+rz*light.z)**64;
+   const reflection=.044+.48*rim,transmit=(1-reflection)*(.82-.28*rim);
+   const tint=1-transmit-reflection,blend=ease(-.35,.83,ry);
+   const glint=162*spec+34*Math.max(0,-.67*rx+.705*ry+.234*rz)**21;
+   const rgb=t[i+18];
+   const r=Math.min(255,Math.round((rgb>>16)*tint+lerp(sun[0],sky[0],blend)*reflection+glint));
+   const g=Math.min(255,Math.round((rgb>>8&255)*tint+lerp(sun[1],sky[1],blend)*reflection+glint));
+   const b0=Math.min(255,Math.round((rgb&255)*tint+lerp(sun[2],sky[2],blend)*reflection+glint));
+   insert(index,q,r|g<<8|b0<<16|Math.round(255*transmit)<<24,t[i+20])
+  }
+ }
+ function over(index,base){
+  let r=0,g=0,b=0,tr=1;
+  for(let j=head[index];j;j=next[j]){
+   const v=color[j];
+   r+=(v&255)*tr;g+=(v>>>8&255)*tr;b+=(v>>>16&255)*tr;tr*=(v>>>24)/255
+  }
+  r+=(base&255)*tr;g+=(base>>>8&255)*tr;b+=(base>>>16&255)*tr;
+  return 0xff000000|Math.min(255,Math.round(r))|Math.min(255,Math.round(g))<<8|Math.min(255,Math.round(b))<<16
+ }
+ return {raster,head,over,pick:index=>part[head[index]]}
+}
+
+function shade(buf,scene,cam,mesh,light,sh,opts,output,hit,x0,y0,first,last,region,glass){
  const {depth,id,u,v,w,pattern,plane}=buf,t=mesh.data,{hor,center,scale,slant,up,rake,cs,sn,orbit}=cam;
  const positions=cam.placements(mesh);
  const rough=!!opts.fast,depthOnly=opts.view==='depth',samples=pattern.length;
@@ -378,9 +488,46 @@ function shade(buf,scene,cam,mesh,light,sh,opts,output,hit,x0,y0,first,last,regi
     let reflection=(1-ndv)**2*(.15+.85*Math.max(0,ny))*.53;
     rr+=reflection*100;gg+=reflection*136;bb+=reflection*163;
    }
-   if(enableFog&&deep){
+   if(m===18){
+    const phase=.062831853*x,cos=Math.cos(phase),sin=Math.sin(phase);
+    const swell=noise(3*cos+z*.095,3*sin+z*.32);
+    const ripples=.63*noise(9*cos+z*.2,9*sin+z*1.29)+.37*noise(6*cos,7*sin+z*.63);
+    const horizon=ease(210,-310,z),f=.23*swell+.25*ripples+.51*horizon;
+    const shimmer=Math.max(0,Math.cos(phase-1.885)+(swell-.5)*.41);
+    const light=clamp((.2+.8*ripples)*shimmer**10*(1-shadow)*1.19,0,1);
+    rr=lerp(r,192,f*f)+light*202;gg=lerp(g,105,f)+light*90;bb=lerp(bl,138,f)+light*12;
+    const sparkle=ease(.61,.87,ripples)*(.28+light);
+    rr=rr*(1-.45*shadow)+sparkle*177;gg=gg*(1-.48*shadow)+sparkle*132;bb=bb*(1-.38*shadow)+sparkle*87
+   }
+   if(m===17){ // An illuminated object keeps its local colour in shadow.
+    const emission=.81+.33*ndv;
+    rr=r*emission;gg=g*emission;bb=bl*emission
+   }
+   if(m===19){
+    const facing=.51*nx+.82*ny+.3*nz;
+    const k=clamp(.73+.22*ny+.15*ndv+.14*facing-.14*shadow,0,1);
+    rr=lerp(79,r,k);gg=lerp(119,g,k);bb=lerp(180,255,k)
+   }
+   if(m===20){rr+=r*.35;gg+=g*.35;bb+=bl*.35}
+   if(enableFog&&scene.key==='abyss'){
+    const fog=haze*ease(130,-scene.span*.49,q);
+    if(!rough&&m!==17){
+     const a=.062831853*x;
+     const caustic=noise(3*Math.cos(a)+y*.03+z*.036,3*Math.sin(a)+z*.17+y*.07);
+     const k=ease(.111,.01,Math.abs(caustic-.45))*Math.max(0,ny)*(.89-.76*shadow);
+     rr+=k*28;gg+=k*53;bb+=k*71
+    }
+    const d=ease(-5,160,y);
+    rr+=(3-rr)*fog;gg+=(62+d*86-gg)*fog;bb+=(87+d*97-bb)*fog
+   }else if(enableFog&&deep){
     const fog=(1-Math.exp(Math.min(0,q+120)/3200))*haze;
     rr+=(sky[0]*.84-rr)*fog;gg+=(sky[1]*.86-gg)*fog;bb+=(sky[2]*.98-bb)*fog
+   }else if(enableFog&&scene.key==='aurora'){
+    const fog=haze*ease(22,-scene.span*.55,q);
+    rr+=(191-rr)*fog;gg+=(222-gg)*fog;bb+=(245-bb)*fog
+   }else if(enableFog&&scene.key==='tide'){
+    let fog=ease(80,-scene.span*.57,q)*haze*(m===17?.14:1);
+    rr+=(254-rr)*fog;gg+=(145-gg)*fog;bb+=(131-bb)*fog
    }else if(enableFog){
     let fog=ease(65,-scene.span*.43,q)*haze;
     rr+=((sky[0]*.56+71)-rr)*fog;gg+=((sky[1]*.58+72)-gg)*fog;bb+=(233-bb)*fog
@@ -396,8 +543,9 @@ function shade(buf,scene,cam,mesh,light,sh,opts,output,hit,x0,y0,first,last,regi
    if(hit&&face>=0)hit[out]=t[(orbit?face-face%stride:face)+20];
    // Full coverage by one triangle only needs one shading evaluation.
    // Silhouettes, small features and interior edges retain all samples.
-   let same=true;
-   for(let j=1;j<samples;j++)if(id[index+j*plane]!==face){same=false;break}
+   if(hit&&glass?.head[index])hit[out]=glass.pick(index);
+   let same=!glass?.head[index];
+   for(let j=1;j<samples;j++)if(id[index+j*plane]!==face||glass?.head[index+j*plane]){same=false;break}
    if(same){
     if(face>=0)output[out]=surface(index,samples===1?index:index+plane,col,row,X+.5,Y+.5);
     continue
@@ -405,7 +553,8 @@ function shade(buf,scene,cam,mesh,light,sh,opts,output,hit,x0,y0,first,last,regi
    let r=0,g=0,b=0;
    for(let j=0;j<samples;j++){
     const p=index+j*plane,offset=pattern[j];
-    const color=id[p]<0?output[out]:surface(p,p,col,row,X+offset[0],Y+offset[1]);
+    let color=id[p]<0?output[out]:surface(p,p,col,row,X+offset[0],Y+offset[1]);
+    if(glass?.head[p])color=glass.over(p,color);
     r+=linear[color&255];g+=linear[(color>>>8)&255];b+=linear[(color>>>16)&255]
    }
    output[out]=0xff000000|(encoded[Math.round(b/samples)]<<16)|(encoded[Math.round(g/samples)]<<8)|encoded[Math.round(r/samples)]
@@ -476,31 +625,18 @@ function* bands(scene,options={}){
  // sides. Reuse the same bounded set of sample planes across bands.
  const pad=opt.fast||depth?0:3*aoStep(cam);
  const x0=Math.max(0,left-pad),bw=Math.min(width,left+w+pad)-x0;
- const band=Math.min(h,Math.max(32,Math.floor(2000000/(bw*samples))));
+ let transparent=false;
+ if(!depth)for(let k=19;k<mesh.data.length;k+=stride)if(mesh.data[k]===CRYSTAL){transparent=true;break}
+ const band=Math.min(h,Math.max(16,Math.floor((transparent?920000:2000000)/(bw*samples))));
  const buffer=blank(bw,Math.min(height,band+2*pad),false,samples);
- // Glass tints whatever is behind it, more strongly at grazing angles.
- const t=mesh.data,ex=cam.up*cam.sn,ey=cam.slant,ez=cam.up*cam.cs,bytes=new Uint8ClampedArray(pixels.buffer);
- const pane=(start,first,stop)=>(x,y,a,b,face)=>{
-  const col=x+x0-left,row=y+start;
-  if(col<0||col>=w||row<first||row>=stop)return;
-  if(cam.orbit)face-=face%stride;
-  const c=1-a-b,i=face;
-  let nx=t[i+3]*c+t[i+9]*a+t[i+15]*b,ny=t[i+4]*c+t[i+10]*a+t[i+16]*b,nz=t[i+5]*c+t[i+11]*a+t[i+17]*b;
-  const len=Math.hypot(nx,ny,nz)||1;nx/=len;ny/=len;nz/=len;
-  let dot=nx*ex+ny*ey+nz*ez;
-  if(dot<0){nx=-nx;ny=-ny;nz=-nz;dot=-dot}
-  const shine=Math.max(0,(2*dot*nx-ex)*light.x+(2*dot*ny-ey)*light.y+(2*dot*nz-ez)*light.z)**30*230;
-  const alpha=(.2+.65*(1-dot)**2)/samples,out=(row-top)*w+col,p=out*4,rgb=t[i+18];
-  for(let k=0;k<3;k++)bytes[p+k]=bytes[p+k]*(1-alpha)+(rgb>>16-8*k&255)*alpha+shine/samples;
-  if(ids)ids[out]=t[i+20]
- };
+ const glass=transparent?glazing(buffer,cam,mesh,light,scene):null;
  for(let y=top;y<top+h;y+=band){
   const start=Math.max(0,y-pad),stop=Math.min(y+band,top+h);
   buffer.h=Math.min(height,stop+pad)-start;
   if(y!==top){buffer.depth.fill(-1e7);buffer.id.fill(-1)}
   projectMesh(mesh,cam,buffer,start,x0,depth?undefined:null);
-  shade(buffer,scene,cam,mesh,light,sh,opt,pixels,ids,x0,start,y-start,stop-start,region);
-  if(!depth)projectMesh(mesh,cam,buffer,start,x0,pane(start,y,stop));
+  if(glass)projectMesh(mesh,cam,buffer,start,x0,glass.raster(start,y,stop,x0,region));
+  shade(buffer,scene,cam,mesh,light,sh,opt,pixels,ids,x0,start,y-start,stop-start,region,glass);
   if(opt.capture)opt.capture(buffer,mesh,cam);
   if(stop<top+h)yield (stop-top)/h
  }

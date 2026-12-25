@@ -3,7 +3,7 @@
 // Right-handed axes: X across the street, Y up, Z towards the viewer.
 const Solids=(()=>{
  const TAU=Math.PI*2,RAD=TAU/360, stride=21;
- const STONE=0,GOLD=1,STEEL=2,GLASS=3,GRASS=4,LEAF=5,SLATE=6,MARBLE=7,WATER=8,WOOD=9,PORCELAIN=10,TILE=11,PLAIN=12,PEARL=13,CRYSTAL=14,RUST=15,RIVER=16;
+ const STONE=0,GOLD=1,STEEL=2,GLASS=3,GRASS=4,LEAF=5,SLATE=6,MARBLE=7,WATER=8,WOOD=9,PORCELAIN=10,TILE=11,PLAIN=12,PEARL=13,CRYSTAL=14,RUST=15,RIVER=16,GLOW=17;
  const clamp=(n,a,b)=>n<a?a:n>b?b:n;
  const unit=(x,y,z)=>{let h=Math.sqrt(x*x+y*y+z*z)||1;return [x/h,y/h,z/h]};
  const mul=(c,m)=>Math.min(255,(c>>16)*m)<<16|Math.min(255,(c>>8&255)*m)<<8|Math.min(255,(c&255)*m);
@@ -242,19 +242,49 @@ const Solids=(()=>{
   g.cyl(0,173,0,1.9,15,0xddba88,GOLD,8,.28);
   g.ball(0,187,0,.71,.71,.71,0xc4422c,GLASS,8)
  }
+ // A pane is a single sheet. Build the wall between openings, leaving
+ // space for a second line of windows and objects at different depths.
+ function pane(g,x,y,z,w,h,color=0x61b9d0){
+  g.quad([x-w/2,y,z],[x+w/2,y,z],[x+w/2,y+h,z],[x-w/2,y+h,z],color,CRYSTAL)
+ }
+ function windowWall(g,width,y,h,z,d,openings,c){
+  let edge=-width/2;
+  for(const [x,w] of openings.concat([[width/2,0]])){
+   const right=x-w/2;
+   if(right-edge>.001)g.box((edge+right)/2,y,z,right-edge,h,d,c);
+   edge=x+w/2
+  }
+ }
+ function salon(g,x,y,z,w,h,lit){
+  g.box(x,y,z,w,h,.18,lit?0x975939:0x172639,PLAIN);
+  for(const side of [-1,1]){
+   g.box(x+side*w*.41,y,z+.48,w*.16,h,.51,lit?0x6a2833:0x253247,WOOD);
+   g.box(x+side*w*.41,y+h*.4,z+.57,w*.18,.16,.65,brass,GOLD)
+  }
+  if(lit){
+   g.cyl(x,y+h*.62,z+.89,.08,h*.38,brass,GOLD,5);
+   g.ball(x,y+h*.59,z+.89,w*.16,h*.095,w*.16,0xffce74,GLOW,8)
+  }
+ }
  function pavilion(g,c){
-  g.box(0,0,0,51,31,43,c);
+  g.box(0,0,-3,51,31,37,c);
+  const bays=[-18,-9,0,9,18].map(x=>[x,4.6]);
+  windowWall(g,51,0,31,18.5,6,bays,c);
+  for(let [y,h] of [[0,2],[15,6],[27,4]])g.box(0,y,18.5,51,h,6,c);
   for(let y of [2,18,29])g.box(0,y,0,53,1.4,45,lime);
   for(let i=-2;i<=2;i++){
    let x=i*9;
-   g.box(x,2,21.65,4.6,13,.5,glass,GLASS);g.box(x,21,21.65,4.4,6,.6,glass,GLASS);
+   for(let [y,h] of [[2,13],[21,6]]){
+    salon(g,x,y,18.9,4.6,h,(i+y)%3===0);pane(g,x,y,21.3,4.6,h);
+    g.box(x,y,21.58,.27,h,.24,lime);g.box(x,y+h*.64,21.62,4.6,.26,.22,lime)
+   }
    g.cyl(x-3.6,2,23,1.25,15,lime,STONE,8,1.05);g.box(x,19,23,10,1.4,3.4,lime);
   }
   frustum(g,0,31,0,53,45,9,30,27,roof);
-  g.turn(0,0,[[0,36],[20,36],[20,40],[18.5,41],[18.5,56],[20.5,57],[20,59],[16,60],[16,63],[0,63]],c,STONE,32);
+  g.turn(0,0,[[0,36],[20,36],[20,40],[16,41],[16,56],[20.5,57],[20,59],[16,60],[16,63],[0,63]],c,STONE,32);
   for(let j=0;j<16;j++){
    let i=g.end;
-   g.box(0,44,18.4,3.7,10,.48,glass,GLASS);g.box(0,48,18.7,4,.42,.45,lime);
+   salon(g,0,44,16.25,3.8,10,j%4===0);pane(g,0,44,18.4,3.7,10);g.box(0,48,18.7,4,.42,.45,lime);
    g.cyl(3.4,41,18.8,.92,14,lime,STONE,8,.83);
    g.transform(i,0,0,0,1,1,1,j*TAU/16)
   }
@@ -269,12 +299,20 @@ const Solids=(()=>{
  }
  // Mansion roof, recessed glass and a loggia deep enough to walk through.
  function palace(g,c){
-  let d=16;
-  g.box(0,0,-4.5,100,22,7,c);
-  g.box(0,14.6,1.5,100,10.4,14,c);
+  const centres=Array.from({length:9},(_,j)=>(j-4)*100/9);
+  const upper=centres.flatMap(x=>[[x-2.45,3.08],[x+2.45,3.08]]);
+  windowWall(g,100,0,10,-4.5,7,centres.map(x=>[x,8]),c);
+  g.box(0,10,-4.5,100,4.6,7,c);
+  for(const [y,h] of [[14.6,1.65],[22.91,2.09]])g.box(0,y,.25,100,h,16.5,c);
+  windowWall(g,100,16.25,6.66,.25,16.5,upper,c);
   for(let i=-4;i<=4;i++){
    let x=i*11.11111;
-   g.box(x,0,-.95,8,10,.22,glass,GLASS);
+   pane(g,x,0,-1.05,8,10,0x64c1cc);
+   if(i%3)salon(g,x,0,-5.6,8,10,Math.abs(i)===1);
+   else{
+    pane(g,x,0,-7.9,8,10);
+    g.box(x,0,-4.5,8,.34,7,0xc5a579,TILE)
+   }
    g.box(x,0,-.74,.48,10,.27,brass,GOLD);
    g.box(x,5,-.71,8,.48,.23,brass,GOLD);
    let col=x-5.55556;
@@ -287,11 +325,13 @@ const Solids=(()=>{
    g.box(x,12.25,9.58,1.08,1.75,.65,lime);
    for(let s of [-1,1]){
     let X=x+2.45*s;
-    g.box(X,16.25,8.55,3.08,6.66,.45,glass,GLASS);
+    pane(g,X,16.25,8.29,3.08,6.66);
+    salon(g,X,16.25,5.83,3.08,6.66,(i*2+s+9)%5===0);
     g.box(X,16.15,8.92,.32,6.7,.26,lime);
     g.box(X,20.57,8.95,3.1,.31,.18,lime);
     g.box(X,22.92,8.66,4.02,.53,1.46,lime);
-    g.box(X,16.1,-8.05,3.17,5.7,.39,glass,GLASS)
+    pane(g,X,16.25,-7.81,3.08,6.66);
+    g.box(X,16.25,-8.04,.3,6.66,.22,lime)
    }
    g.box(col,15,8.54,1,9,1.22,lime)
   }
@@ -303,7 +343,9 @@ const Solids=(()=>{
    let x=i*7.65;
    for(let side of [-1,1]){
     g.box(x,26.1,side*7,3.5,4.15,4,lime);
-    g.box(x,26.6,side*9,2.28,3.35,.42,glass,GLASS);
+    g.box(x,26.6,side*9.04,2.28,3.35,.1,0x172639,PLAIN);
+    pane(g,x,26.6,side*9.28,2.28,3.35);
+    g.box(x,26.6,side*9.36,.19,3.35,.19,brass,GOLD);
     frustum(g,x,30.2,side*7.25,4.5,4.72,2.2,.5,4.22,roof)
    }
    if(i%3===0){g.box(x+4,30,-3,2.7,8,3,c);g.box(x+4,37,-3,3.5,1,3.6,lime)}
@@ -316,9 +358,10 @@ const Solids=(()=>{
     for(let y of [0,23.2])g.box(s*a,y,14.8,2.5,1.6,2.54,lime)
    }
   }
-  g.box(0,15.1,11,25,11,5.4,c);
+  windowWall(g,25,16,7,11,5.4,[[-8.8,3.55],[0,3.55],[8.8,3.55]],c);
+  g.box(0,15.1,11,25,.9,5.4,c);g.box(0,23,11,25,3.1,5.4,c);
   for(let x of [-8.8,0,8.8]){
-   g.box(x,16,13.72,3.55,7,.5,glass,GLASS);
+   pane(g,x,16,13.5,3.55,7);salon(g,x,16,10.86,3.55,7,x===0);
    g.box(x,16,14.06,.32,7,.26,lime);
    g.box(x,20.57,14.09,3.55,.31,.18,lime)
   }
@@ -335,12 +378,21 @@ const Solids=(()=>{
   for(let x of [-8,8])g.cyl(x,39,6,.65,5,brass,GOLD,7,.04)
  }
  function wing(g,c){
-  g.box(0,0,0,15,23,100,c);
+  g.box(0,0,0,10,23,100,c);
+  for(let side of [-1,1]){
+   let start=g.end;
+   const bays=Array.from({length:14},(_,i)=>[-46.4+7.14*i,3.9]);
+   windowWall(g,100,0,23,6.25,2.5,bays,c);
+   for(let [y,h] of [[0,2.6],[12.2,3.8],[21.84,1.16]])g.box(0,y,6.25,100,h,2.5,c);
+   for(let [x,w] of bays)for(let [y,h] of [[2.6,9.6],[16,5.84]]){
+    pane(g,x,y,7.43,w,h);g.box(x,y,7.7,.24,h,.23,lime);
+    salon(g,x,y,5.22,w,h,x>12&&x<24)
+   }
+   g.transform(start,0,0,0,1,1,1,side*TAU/4)
+  }
   for(let j=0;j<14;j++){
    let z=-46.4+j*7.14;
    for(let s of [-1,1]){
-    g.box(7.57*s,2.6,z,1,9.6,3.66,glass,GLASS);
-    g.box(7.54*s,16,z,.64,5.84,3.9,glass,GLASS);
     g.box(8.1*s,2,z+2.94,1.9,21,1.1,lime);
     g.box(7.6*s,25,z,3.64,3.85,3.06,lime);g.box(9.51*s,25,z,.32,3.19,2.28,glass,GLASS)
    }
@@ -428,7 +480,12 @@ const Solids=(()=>{
   g.box(26,6,-8,2,3,2,0xb23c21)
  }
 
+ const worlds=(typeof ParallaxWorlds==='function'?ParallaxWorlds:require('./worlds.js'))({
+  TAU,RAD,rand,pick,mul,clamp,tree,frustum,pane,brass,gold,steel,ivory,onyx,
+  STONE,GOLD,STEEL,GLASS,GRASS,LEAF,SLATE,MARBLE,WATER,WOOD,PORCELAIN,TILE,PLAIN,PEARL,CRYSTAL,RUST,RIVER,GLOW
+ });
  const catalog={
+  ...worlds.catalog,
   eiffel:['Iron tower','#956044'],palace:['Palace façade','#f9dcaf'],wing:['Courtyard wing','#f6d7a9'],pavilion:['Domed pavilion','#f3d3a6'],city:['Roofscape','#e8d1ba'],trees:['Tree avenue','#729236'],tree:['Plane tree','#548238'],court:['Parterre garden','#8dab35'],river:['River & boat','#2a929e'],ground:['Plaza','#dbbf95'],board:['Marble board','#175150'],table:['Table top','#3a2618'],water:['River valley','#1f3f49'],bridge:['Rail bridge','#80432f'],
   king:['King','#ffebc9'],queen:['Queen','#eee2c7'],knight:['Knight','#273449'],bishop:['Bishop','#f0dfc4'],rook:['Rook','#f8dfb8'],pawn:['Pawn','#223448'],
   cube:['Block','#ee8964'],ball:['Sphere','#4eadc7'],ring:['Torus','#e1af52'],pillar:['Column','#e5c49c'],arch:['Open arch','#c6985e'],cone:['Cone','#47a78c'],stairs:['Steps','#beb8b2']
@@ -440,12 +497,12 @@ const Solids=(()=>{
  }
  // A through-truss rail bridge: riveted, laced steel over an open timber deck.
  function bridge(g,c){
-  const far=-4000,near=320,H=180,P=170,X=31,fine=!g.lod;
+  const far=-4000,near=320,H=91,P=140,X=31,fine=!g.lod;
   const dark=mul(c,.68),lit=mul(c,1.16),rust=0x50382e,wood=[0x5b4636,0x6d5642,0x48372b,0x776250];
   const iron=(x,y,z,w,h,d,col=c)=>g.box(x,y,z,w,h,d,col,RUST);
   const bar=(a,b,r,col=c,n=4)=>g.rod(a,b,r,col,RUST,n);
   // Long members are cut at each panel: full-length slivers are slow to fill.
-  const run=(x,y,w,h,col,m=RUST)=>{for(let z=near;z>far;z-=P){const d=Math.min(P,z-far);g.box(x,y,z-d/2,w,h,d,col,m)}};
+  const run=(x,y,w,h,col,m=RUST)=>{for(let z=y>50?near-40:near;z>far;z-=P){const d=Math.min(P,z-far);g.box(x,y,z-d/2,w,h,d,col,m)}};
   for(let x of [-13,13]){
    run(x,3.2,4.2,.7,rust);run(x,3.9,.9,2.4,rust);run(x,6.3,2.1,1.4,0x9299a3,STEEL);
    run(x*.56,3.2,1,2.6,rust);run(x*1.4,-8,3,8,dark)
@@ -456,8 +513,8 @@ const Solids=(()=>{
   }
   for(let s of [-1,1]){
    for(let k of [24.6,26.8])run(s*k,1,1.9,1.4,wood[1],WOOD);
-   for(let y of [19,32])run(s*27.6,y,.7,.7,dark);
-   for(let z=near-10;z>far;z-=42.5)iron(s*27.6,0,z,.9,32,.9,dark);
+   for(let y of [11,20])run(s*27.6,y,.7,.7,dark);
+   for(let z=near-10;z>far;z-=P/4)iron(s*27.6,0,z,.9,20,.9,dark);
    // I-section chords, top and bottom.
    for(let y of [-7,H]){run(s*X,y,1.2,11,dark);run(s*X,y-1,3.6,1.5,c);run(s*X,y+10.5,3.6,1.5,lit)}
   }
@@ -467,26 +524,30 @@ const Solids=(()=>{
    for(let s of [-1,1]){
     const x=s*X,face=x-s*2.1;
     for(let d of [-3.6,3.6])iron(x,-5,z+d,3.4,H+6,1.1);
-    if(fine&&z>-2200)for(let y=8,k=1;y<H-28;y+=10,k=-k)bar([face+s*.6,y,z-3.4*k],[face+s*.6,y+10,z+3.4*k],.38,lit,3);
+    if(fine&&z>-2200)for(let y=8,k=1;y<H-19;y+=10,k=-k)bar([face+s*.6,y,z-3.4*k],[face+s*.6,y+10,z+3.4*k],.38,lit,3);
     else iron(x,-5,z,1,H,6,dark);
     for(let d of [-1.1,1.1])bar([x+d,bay?H:6,z],[x+d,bay?6:H,z2],.85);
-    for(let y of [2,H-13]){
+    for(let y of [2,H-12]){
      iron(x,y,z,3.9,15,22,dark);
      if(fine&&z>-800)for(let a=2.5;a<15;a+=5)for(let b=-8;b<=8;b+=4)iron(face,y+a,z+b,.7,1,1,lit)
     }
-    bar([x,H-48,z],[s*17,H-21,z],.9);bar([x,H-32,z],[s*25,H-21,z],.5,dark)
+    bar([x,H-33,z],[s*17,H-15,z],.9);bar([x,H-24,z],[s*25,H-15,z],.5,dark)
    }
    // Latticed sway frame, then the lateral bracing above it.
-   iron(0,H-22,z,2*X,2.2,3);iron(0,H+1,z,2*X,3,4,lit);
-   for(let x=-X,k=0;x<X-1;x+=15.5,k^=1)bar([x,H-21+22*k,z],[x+15.5,H+1-22*k,z],.55,c,3);
+   iron(0,H-16,z,2*X,2.2,3);iron(0,H+1,z,2*X,3,4,lit);
+   for(let x=-X,k=0;x<X-1;x+=15.5,k^=1)bar([x,H-15+16*k,z],[x+15.5,H+1-16*k,z],.55,c,3);
    bar([-X,H+7,z],[X,H+7,z2],.8,dark);bar([X,H+7,z],[-X,H+7,z2],.8,dark);
    iron(0,H+6,(z+z2)/2,9,1.5,9,dark)
   }
  }
  // River with two wooded ridges. Everything here closes over the repeat.
  function valley(g,c){
-  g.box(0,-93,-2090,100,3,5020,c,RIVER);
-  for(let [z,base,amp,col,p] of [[-4600,175,75,0x5d7184,1.7],[-4180,55,48,0x2f4238,0]]){
+  // Cut the water into short strips to keep the long perspective triangles narrow.
+  for(let z=-4600;z<420;z+=100){
+   const near=Math.min(z+100,420);
+   g.quad([-50,-90,near],[50,-90,near],[50,-90,z],[-50,-90,z],c,RIVER)
+  }
+  for(let [z,base,amp,col,p] of [[-4600,184,38,0x5d7184,1.7],[-4180,55,48,0x2f4238,0]]){
    const h=x=>base+amp*(.6*Math.sin(x*TAU/100+p)+.28*Math.sin(x*TAU*3/100+2*p)+.12*Math.sin(x*TAU*7/100));
    for(let x=-50;x<50;x+=2.5){
     g.quad([x,-93,z],[x+2.5,-93,z],[x+2.5,h(x+2.5),z],[x,h(x),z],col,PLAIN);
@@ -496,6 +557,7 @@ const Solids=(()=>{
  }
  function model(g,o){
   let c=nameColor(o.color);
+  if(Object.hasOwn(worlds.models,o.kind))return worlds.models[o.kind](g,c);
   switch(o.kind){
    case 'eiffel':tower(g,c);break;
    case 'palace':palace(g,c);break;
@@ -584,9 +646,10 @@ const Solids=(()=>{
    ['cube',-26,-35,70,30,'#ffc15e','Amber glass blocks',0,100,100,100,'glass'],['ball',14,30,85,0,'#6fe3d0','Aqua glass spheres',0,100,100,100,'glass'],
    ['ball',-22,95,35,0,'#e8553f','Coral marbles'],['cone',-12,160,85,0,'#7ab8ff','Blue glass cones',0,100,100,100,'glass']
   ]},
-  {title:'Iron Crossing',key:'bridge',description:'A rail bridge running into the far haze',base:975,parallelFrame:{base:975,elev:6},scale:335,pitch:335,range:34,span:420,elev:6,sky:['#24456e','#f3c08a'],light:38,haze:72,focus:'bridge',objects:[
+  {title:'Iron Crossing',key:'bridge',description:'A rail bridge running into the far haze',base:974,parallelFrame:{base:954,elev:4},scale:380,pitch:445,range:36,span:330,elev:4,sky:['#284577','#ffc989'],light:38,haze:72,focus:'bridge',objects:[
    ['water',0,0,100,0,'#1f3f49','River valley'],['bridge',0,0,100,0,'#80432f','Rail bridge',0,90]
   ]},
+  ...worlds.scenes,
   {title:'New sculpture',key:'empty',description:'A blank 3D scene for models and primitives',base:750,scale:320,pitch:325,range:32,span:460,elev:24,sky:['#1c3147','#71979e'],light:35,haze:0,focus:null,objects:[]}
  ];
  // Preserve each method's framing across switches.
@@ -597,7 +660,7 @@ const Solids=(()=>{
   const frame=s.otherFrame||{
    pitch:s.pitch,
    base:clamp(s.base-ref.base+target.base,180,1100),
-   elev:clamp(s.elev-ref.elev+target.elev,6,68)
+   elev:clamp(s.elev-ref.elev+target.elev,2,68)
   };
   s.otherFrame={pitch:s.pitch,base:s.base,elev:s.elev};
   s.pitch=frame.pitch;s.base=frame.base;s.elev=frame.elev;s.viewing=viewing
