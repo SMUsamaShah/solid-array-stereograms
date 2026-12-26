@@ -3,8 +3,6 @@ const $=id=>document.getElementById(id), all=q=>[...document.querySelectorAll(q)
 const paths={
  camera:'M3 7h4l2-3h6l2 3h4v13H3z M16 13a4 4 0 1 1-8 0 4 4 0 0 1 8 0',
  cube:'M12 2 3 7v10l9 5 9-5V7L12 2ZM3 7l9 5 9-5M12 12v10',
- flip:'M18 7h2v-5M20 7a9 9 0 1 0 1 8M15 7h4',
- 
  chevron:'M6 9l6 6 6-6',
  undo:'M8 4L3 9l5 5 M3 9h11a6 6 0 0 1 0 12h-4',redo:'M16 4l5 5-5 5m5-5H10a6 6 0 0 0 0 12h4',
  folder:'M3 18V6a2 2 0 0 1 2-2h5l3 3h6a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z',
@@ -14,10 +12,10 @@ const paths={
  hide:'M3 3l18 18M9 5.2q7-3 13 6.8-1 2-3 4M5 7Q3 9 2 12q5 9 14 7M9 9q-2.5 7 6 6',
  depth:'M2 19l6-12 5 7 3-5 6 10H2ZM14 5h.1',wave:'M2 12h3l3-8 5 16 4-12 2 4h3',
  expand:'M9 4H4v5m11-5h5v5M4 15v5h5m11-5v5h-5',collapse:'M4 9h5V4m6 0v5h5M9 20v-5H4m11 5v-5h5',plus:'M5 12h14M12 5v14',minus:'M5 12h14',
- layers:'M12 3 2 8l10 5 10-5-10-5Zm-10 9 10 5 10-5M2 16l10 5 10-5',
+ objects:'M12 3 2 8l10 5 10-5-10-5Zm-10 9 10 5 10-5M2 16l10 5 10-5',
  copy:'M10 8h9q2 0 2 2v9q0 2-2 2h-9q-2 0-2-2v-9q0-2 2-2ZM15 5q0-2-2-2H5Q3 3 3 5v8q0 2 2 2',
  trash:'M3 6h18M9 6V3h6v3M5 6l1 14h12l1-14m-9 4v6m4-6v6',settings:'M3 7h4m5 0h9M3 17h9m5 0h4M12 7a2.5 2.5 0 1 1-5 0 2.5 2.5 0 1 1 5 0Zm5 10a2.5 2.5 0 1 1-5 0 2.5 2.5 0 1 1 5 0Z',
- close:'M5 5l14 14M19 5 5 19',edit:'M3 21l5-1L21 7l-4-4L4 16l-1 5Zm11-15 4 4',palette:'M12 3a9 9 0 1 0 0 18c5 0-1-6 4-6h2c6 0 4-12-6-12ZM7 11v.4m4-4v.4m5 1v.4'
+ close:'M5 5l14 14M19 5 5 19',edit:'M3 21l5-1L21 7l-4-4L4 16l-1 5Zm11-15 4 4'
 };
 const icon=name=>'<svg class="ii" viewBox="0 0 24 24" aria-hidden="true"><path d="'+paths[name]+'"/></svg>';
 function setIcon(e,k){e.innerHTML=icon(k);if(e.title)e.setAttribute('aria-label',e.title)}
@@ -489,9 +487,8 @@ function show(title,html){
 function cancelDialog(){modal.close()}
 modal.addEventListener('cancel',e=>{e.preventDefault();cancelDialog()});
 modal.onclick=e=>{if(e.target===modal)cancelDialog()};
-const classic='<a class="flavor" href="layers.html">'+icon('layers')+'Open the original 2D layer editor</a>';
 $('scenes').onclick=()=>{
- show('3D scenes','<p class="hint">Choose a new scene. Undo returns to your current one.</p><div id="choices"></div>'+classic);
+ show('3D scenes','<p class="hint">Choose a new scene. Undo returns to your current one.</p><div id="choices"></div>');
  const featured=['tide','abyss','aurora'];
  const order=[...featured.map(key=>scenes.find(p=>p.key===key)),...scenes.filter(p=>!featured.includes(p.key))];
  order.forEach(p=>{
@@ -549,7 +546,7 @@ function editForm(object=null){
  show(one?'Shape & finish':'Camera & lighting',
  '<canvas id="modelLook" aria-label="Live '+(one?'model':'scene')+' preview"></canvas>'+
  '<p class="small-note">'+(one?'Drag to inspect the mesh. This does not rotate it in the scene.':'Preview of the full stereogram')+'</p>'+
- (one?'<div class="paintSelect"><label class="field">Base color<input type="color" id="baseColor" value="'+l.color+'"></label><label class="field">Material<div class="select"><select id="finish"><option value="auto">Original</option><option value="polished">Polished</option><option value="matte">Matte</option><option value="marble">Marble</option><option value="metal">Metal</option><option value="gold">Gilded</option><option value="glass">Glass</option></select></div></label></div>':'')+
+ (one?'<div class="materialSelect"><label class="field">Base color<input type="color" id="baseColor" value="'+l.color+'"></label><label class="field">Material<div class="select"><select id="finish"><option value="auto">Original</option><option value="polished">Polished</option><option value="matte">Matte</option><option value="marble">Marble</option><option value="metal">Metal</option><option value="gold">Gilded</option><option value="glass">Glass</option></select></div></label></div>':'')+
  '<div class="picker">'+(one?slider('sx','Width',10,320,l.sx,'%')+slider('sy','Height',10,320,l.sy,'%')+slider('sz','Thickness',10,900,l.sz,'%')+slider('yaw','Turn',-180,180,l.yaw,'°')+slider('tilt','Tilt',-180,180,l.tilt,'°')+slider('roll','Roll',-180,180,l.roll,'°'):
  slider('elev','View angle',2,68,copy.elev,'°')+slider('base','Horizon',180,1100,copy.base)+slider('scale','Vertical scale',100,500,copy.scale,'%')+slider('light','Sun angle',-85,85,copy.light,'°')+slider('haze','Haze',0,85,copy.haze,'%')+
  '<label class="field">Sky<input type="color" id="sky0" value="'+copy.sky[0]+'"></label><label class="field">Horizon color<input type="color" id="sky1" value="'+copy.sky[1]+'"></label>')+'</div>'+
@@ -599,7 +596,7 @@ function filename(){return scene.title.replace(/[^a-zA-Z0-9_-]+/g,'-')||'Paralla
 function saveProject(){download(new Blob([JSON.stringify(scene)],{type:'application/json'}),filename()+'.json');modal.close()}
 $('files').onclick=()=>{
  show('Project','<p class="hint">Your current 3D scene saves in this browser. Download a copy to keep a version or move it between devices. Imported geometry is included.</p>'+
- [['change','edit','Rename project'],['save','download','Download project (.json)'],['open','folder','Open 3D project'],['browse','cube','Starter scenes & blank canvas']].map(([id,i,t])=>'<button class="row-action" id="'+id+'">'+icon(i)+t+'</button>').join('')+classic);
+ [['change','edit','Rename project'],['save','download','Download project (.json)'],['open','folder','Open 3D project'],['browse','cube','Starter scenes & blank canvas']].map(([id,i,t])=>'<button class="row-action" id="'+id+'">'+icon(i)+t+'</button>').join(''));
  $('change').onclick=()=>rename(scene,'title');$('save').onclick=saveProject;$('browse').onclick=$('scenes').onclick;
  $('open').onclick=()=>{$('projectInput').value='';$('projectInput').click()}
 };
@@ -624,7 +621,6 @@ $('projectInput').onchange=async e=>{
  let f=e.target.files[0];if(!f)return;
  try{
   let data=JSON.parse(await f.text());
-  if(data.layers){show('Layer project','<p>This project belongs to the original editor. Open it from File there.</p>'+classic);return}
   activate(validate(data));modal.close();commit();refresh()
  }catch{cancelDialog();say('Choose a Parallax 3D project file.')}
 };
@@ -683,7 +679,7 @@ $('guide').onclick=()=>{
  '<h3>Glass</h3><p>Open Shape &amp; finish to turn a whole object into tinted glass. For models with glass details, such as the palace or submersible, choose Original to keep just the windows transparent. The depth map shows the nearest surface, including glass.</p>'+
  '<h3>See fine details</h3><p>Pause after zooming or panning to let the visible area sharpen. Stereo and Orbit use 4× anti-aliasing after you finish editing. Choose 8× in Export for the finest edges. Higher resolutions and more samples take longer.</p>'+
  '<h3>Fine-tune</h3><p>Depth shows the nearest visible surface in each pixel. Wiggle shifts the viewpoint. Camera & light changes the viewing angle, framing and shadows. The camera adapts to the depth of visible objects as you edit. Use Depth range to adjust the stereo effect. If you see double, reduce Depth range.</p>'+
- '<p class="hint">F toggles full screen. O switches between Orbit and Stereo. Ctrl or ⌘ with Z undoes, Shift Z redoes and S saves a copy.</p>'+classic)
+ '<p class="hint">F togggles full screen. O switches between Orbit and Stereo. Ctrl or ⌘ with Z undoes, Shift Z redoes and S saves a copy.</p>')
 };
 async function start(){
  const params=new URLSearchParams(location.search);

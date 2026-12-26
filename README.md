@@ -15,11 +15,11 @@ Open `http://localhost:8000/` in a browser. The studio uses a Web Worker for ren
 ## Source files
 
 - `index.html` and `studio.js` contain the solid scene editor and its interface.
+- `studio.css` contains the scene editor's layout, controls and responsive styles.
 - `mesh.js` contains the built-in 3D models and starter scenes.
 - `worlds.js` provides the geometry and presets for Lantern Tide, The Coral Vault and Port Aurora. The page and worker both load it before `mesh.js`.
 - `optics.js` contains the camera, projection, rasterization, and stereo rendering code.
 - `render-worker.js` runs the renderer in a worker.
-- `layers.html`, `app.js`, `engine.js`, and `art.js` contain the earlier layer editor and renderer.
 - `previews/` contains the bundled scene and model previews.
 
 The bundled fonts are covered by the license in `OFL.txt`.
@@ -27,8 +27,8 @@ The bundled fonts are covered by the license in `OFL.txt`.
 ## Original source history
 
 The original Parallax Git commits are included in this branch. The original
-project kept its browser files in `dist/`. The current root contains those
-same files, and the restored tests under `tests/` reference the root files.
+project kept its browser files in `dist/`. The current studio keeps its browser files at
+the repository root, and tests under `tests/` reference those files.
 The original file layout remains available in the historical commits.
 
 The preview and render scripts use the optional Node.js package `sharp`.
