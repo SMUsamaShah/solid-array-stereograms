@@ -45,14 +45,14 @@ for(const sceneIndex of [0,1,2]){
  const near=(a,b)=>assert(Math.abs(a-b)<1e-7,a+' differs from '+b);
  for(const range of [0,10,20,34,45]){
   const scene={...s,range,pitch:335},c=O.camera(scene,size,mesh.bounds);
-  const far=s.span*.5;
+  const far=c.span*.5;
   near(c.spacing(far),scene.pitch);
   near(c.spacing(-far),scene.pitch*(1-range*.01));
   for(const y of [0,25])for(const z of [-125,75,175])for(const n of [-2,0,3]){
    const x=pawn.x+100*n,[u,v]=c.project(x,y,z);
    const [X,Z]=c.ground(u,v,y);
    near(X,x);near(Z,z);
-   const depth=range/(200-range),d=1-2*depth*(z+.29*y)/s.span;
+   const depth=range/(200-range),d=1-2*depth*(z+.29*y)/c.span;
    near(u,900+scene.pitch*(1-depth)*x/(100*d));
    near(v,s.base+s.scale*.01*(z*c.slant-y*c.up)/d)
   }

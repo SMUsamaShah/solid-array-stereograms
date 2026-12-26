@@ -611,8 +611,54 @@ const Solids=(()=>{
   }
   return {data:g.data.subarray(0,g.end),bounds}
  }
+ // Camera fitting uses the same model bounds at both levels of detail.
+ // Keep six numbers per shape. Imported vertex arrays are immutable and
+ // shared across undo snapshots, so they can be cached by identity.
+ const shapes=new Map(),imports=new WeakMap();
+ function localBox(o){
+  if(o.kind!=='obj'){
+   if(!shapes.has(o.kind)){
+    const {lo,hi}=construct([part(o.kind)]).bounds[0];
+    shapes.set(o.kind,{lo,hi})
+   }
+   return shapes.get(o.kind)
+  }
+  const v=o.vertices;
+  if(!v?.length)return null;
+  if(!imports.has(v)){
+   const lo=[Infinity,Infinity,Infinity],hi=[-Infinity,-Infinity,-Infinity];
+   for(let i=0;i<v.length;i+=3)for(let j=0;j<3;j++){
+    lo[j]=Math.min(lo[j],v[i+j]);hi[j]=Math.max(hi[j],v[i+j])
+   }
+   imports.set(v,{lo,hi})
+  }
+  return imports.get(v)
+ }
+ function depthBounds(objects,rake){
+  // Include the camera origin so a scene entirely in front of or behind
+  // Z=0 still has room for the distance from the camera reference plane.
+  let far=0,near=0;
+  for(const o of objects){
+   if(o.hidden)continue;
+   const box=localBox(o);
+   if(!box)continue;
+   // Project the box onto q = Z + rake * Y. Rotate that direction back
+   // into model space in reverse order of Mesh.transform.
+   const x=-Math.sin(o.yaw*RAD),z=Math.cos(o.yaw*RAD);
+   const y=rake*Math.cos(o.tilt*RAD)+z*Math.sin(o.tilt*RAD);
+   const c=Math.cos(o.roll*RAD),s=Math.sin(o.roll*RAD);
+   const axes=[(x*c+y*s)*o.sx,(y*c-x*s)*o.sy,(z*Math.cos(o.tilt*RAD)-rake*Math.sin(o.tilt*RAD))*o.sz];
+   let a=o.z+rake*o.y,b=a;
+   for(let j=0;j<3;j++){
+    const k=axes[j]*o.scale*.0001;
+    a+=k*(k<0?box.hi:box.lo)[j];b+=k*(k<0?box.lo:box.hi)[j]
+   }
+   far=Math.min(far,a);near=Math.max(near,b)
+  }
+  return {far,near}
+ }
  const scenes=[
-  {title:'Paris Courtyards',key:'paris',description:'Open ironwork, the Seine and a connected palace',base:710,parallelFrame:{base:607,elev:21},scale:291,pitch:332,range:33,span:682,elev:25,sky:['#3986bf','#ffe8bf'],light:46,haze:56,focus:'eiffel',objects:[
+  {title:'Paris Courtyards',key:'paris',description:'Open ironwork, the Seine and a connected palace',base:710,parallelFrame:{base:607,elev:21},scale:291,pitch:332,range:33,referenceSpan:682,elev:25,sky:['#3986bf','#ffe8bf'],light:46,haze:56,focus:'eiffel',objects:[
    ['ground',0,70,100,0,'#d5c4a8','Limestone plaza',0,100,100,710],
    ['city',-21,-249,100,0,'#e2d3c0','City skyline',0,100,99],
    ['city',14,-183,100,0,'#edceb7','Townhouses',0,100,95],
@@ -630,27 +676,27 @@ const Solids=(()=>{
    ['court',0,351,100,0,'#8eac43','Front lawns',0,100,100,121],
    ['trees',2,384,100,0,'#467735','Garden walk',0,100,122,100]
   ]},
-  {title:'The Grandmasters',key:'chess',description:'Turned ivory and carved obsidian on a walnut table',base:631,parallelFrame:{base:644,elev:25},scale:287,pitch:335,range:34,span:467,elev:33,sky:['#101928','#355465'],light:31,haze:0,focus:'rook',objects:[
+  {title:'The Grandmasters',key:'chess',description:'Turned ivory and carved obsidian on a walnut table',base:631,parallelFrame:{base:644,elev:25},scale:287,pitch:335,range:34,referenceSpan:467,elev:33,sky:['#101928','#355465'],light:31,haze:0,focus:'rook',objects:[
    ['table',0,0,100,0,'#3a2618','Walnut table'],
    ['king',-24,-125,93,-11,'#f2d6a4','Ivory kings'],
    ['knight',25,-25,90,-25,'#25354b','Midnight knights'],
    ['rook',-24,75,97,12,'#f8dfb8','Ivory rooks'],
    ['pawn',25,175,91,0,'#223448','Obsidian pawns']
   ]},
-  {title:'Garden of Arches',key:'cloister',description:'A vaulted arcade, polished sphere and a walled garden',base:740,parallelFrame:{base:679,elev:22},scale:287,pitch:357,range:35,span:450,elev:28,sky:['#488dc1','#ffe3ac'],light:27,haze:28,focus:'arch',objects:[
+  {title:'Garden of Arches',key:'cloister',description:'A vaulted arcade, polished sphere and a walled garden',base:740,parallelFrame:{base:679,elev:22},scale:287,pitch:357,range:35,referenceSpan:450,elev:28,sky:['#488dc1','#ffe3ac'],light:27,haze:28,focus:'arch',objects:[
    ['ground',0,58,100,0,'#dbc8ab','Mosaic',0,100,100,548],['trees',2,-183,100,0,'#496329','Rear grove',0,100,310,160],['pavilion',0,-152,127],['palace',1,-104,100],['trees',0,-84,100],['court',0,-20,100],['pillar',49,-43,97],['arch',49,60,100],['tree',28,81,118],['trees',4,285,100,0,'#5a7728','Orange grove',0,100,140,100],['ball',-2,120,92,0,'#209588'],['stairs',0,231,100,0,'#e1c495','Stone steps',0,100,60,100]
   ]},
-  {title:'Glasshouse',key:'glass',description:'Coloured glass in front of gilded rings',base:700,parallelFrame:{base:690,elev:24},scale:287,pitch:345,range:33,span:520,elev:27,sky:['#0f1a2b','#4f7385'],light:35,haze:0,focus:'ball',objects:[
+  {title:'Glasshouse',key:'glass',description:'Coloured glass in front of gilded rings',base:700,parallelFrame:{base:690,elev:24},scale:287,pitch:345,range:33,referenceSpan:520,elev:27,sky:['#0f1a2b','#4f7385'],light:35,haze:0,focus:'ball',objects:[
    ['table',0,0,100,0,'#26333d','Slate table'],
    ['ring',-5,-170,110,0,'#d8a84e','Gilded rings'],['pillar',24,-110,105,0,'#ff8fb1','Rose glass columns',0,100,100,100,'glass'],
    ['cube',-26,-35,70,30,'#ffc15e','Amber glass blocks',0,100,100,100,'glass'],['ball',14,30,85,0,'#6fe3d0','Aqua glass spheres',0,100,100,100,'glass'],
    ['ball',-22,95,35,0,'#e8553f','Coral marbles'],['cone',-12,160,85,0,'#7ab8ff','Blue glass cones',0,100,100,100,'glass']
   ]},
-  {title:'Iron Crossing',key:'bridge',description:'A rail bridge running into the far haze',base:974,parallelFrame:{base:954,elev:4},scale:380,pitch:445,range:36,span:330,elev:4,sky:['#284577','#ffc989'],light:38,haze:72,focus:'bridge',objects:[
+  {title:'Iron Crossing',key:'bridge',description:'A rail bridge running into the far haze',base:974,parallelFrame:{base:954,elev:4},scale:380,pitch:445,range:36,referenceSpan:330,elev:4,sky:['#284577','#ffc989'],light:38,haze:72,focus:'bridge',objects:[
    ['water',0,0,100,0,'#1f3f49','River valley'],['bridge',0,0,100,0,'#80432f','Rail bridge',0,90]
   ]},
   ...worlds.scenes,
-  {title:'New sculpture',key:'empty',description:'A blank 3D scene for models and primitives',base:750,scale:320,pitch:325,range:32,span:460,elev:24,sky:['#1c3147','#71979e'],light:35,haze:0,focus:null,objects:[]}
+  {title:'New sculpture',key:'empty',description:'A blank 3D scene for models and primitives',base:750,scale:320,pitch:325,range:32,elev:24,sky:['#1c3147','#71979e'],light:35,haze:0,focus:null,objects:[]}
  ];
  // Preserve each method's framing across switches.
  function setViewing(s,viewing){
@@ -666,11 +712,11 @@ const Solids=(()=>{
   s.pitch=frame.pitch;s.base=frame.base;s.elev=frame.elev;s.viewing=viewing
  }
  function fresh(i=0,viewing='cross'){
-  const {title,key,base,scale,pitch,range,span,elev,sky,light,haze,objects}=scenes[i];
-  const s={format:'solid-array-1',title,key,base,scale,pitch,range,span,elev,sky:sky.slice(),light,haze,viewing:'cross',objects:objects.map(a=>Object.assign(part(...a),{finish:a[11]||'auto'}))};
+  const {title,key,base,scale,pitch,range,elev,sky,light,haze,objects}=scenes[i];
+  const s={format:'solid-array-1',title,key,base,scale,pitch,range,elev,sky:sky.slice(),light,haze,viewing:'cross',objects:objects.map(a=>Object.assign(part(...a),{finish:a[11]||'auto'}))};
   setViewing(s,viewing);return s
  }
- return {stride,CRYSTAL,construct,scenes,fresh,setViewing,catalog,part,clamp,uid};
+ return {stride,CRYSTAL,construct,depthBounds,scenes,fresh,setViewing,catalog,part,clamp,uid};
 })();
 if(typeof module!=='undefined')module.exports=Solids;
 

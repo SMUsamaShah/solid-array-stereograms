@@ -44,6 +44,7 @@ button.active,button:hover.active{background:#243d36;color:var(--accent);border-
 #modal .actions{margin-top:15px}
 #modal .picker{display:grid;grid-template-columns:1fr 1fr;gap:4px 24px}
 #modal .picker .slider{margin:8px 0}
+#modal .picker .slider:has(input[data-key="haze"]){grid-column:1/-1}
 #modal .picker label.field{margin:8px 0}
 #modal .picker span{font-size:.84rem}
 #modal .paintSelect{display:flex;gap:16px;align-items:center;margin:6px 0}

@@ -1,6 +1,6 @@
 'use strict';
 const Optics=(S=>{
-const {clamp,stride,CRYSTAL}=S,rad=Math.PI/180;
+const {clamp,stride,CRYSTAL}=S,rad=Math.PI/180,MAX_DEPTH=90;
 const lerp=(a,b,t)=>a+(b-a)*t;
 const ease=(a,b,t)=>{t=clamp((t-a)/(b-a),0,1);return t*t*(3-2*t)};
 const rgb=hex=>[parseInt(hex.slice(1,3),16),parseInt(hex.slice(3,5),16),parseInt(hex.slice(5,7),16)];
@@ -18,13 +18,61 @@ function parallelRange(percent){
  const t=2-percent/100,far=2/3,near=t/(1+t);
  return (far-near)/(far+near)
 }
-function camera(s,{width:w,height:h,view='stereo',swing=0,azimuth=32,altitude=28,zoom=1,focus=-1,panX=0,panY=0,natural=false},bounds=[]){
+const sceneRake=s=>s.key==='chess'?.29:.115;
+const references=new Map();
+function depthFit(s){
+ // Allow at least one repeat for small scenes. Scenery extending
+ // beyond the editable Z range (e.g. the distant end of the railway)
+ // should not dilute the relief of everything near the viewer.
+ const measure=objects=>{
+  const {near,far}=S.depthBounds(objects,sceneRake(s));
+  const reach=near+Math.min(-far,Math.max(420,near));
+  return {near,extent:Math.hypot(100,reach)}
+ };
+ const {near,extent}=measure(s.objects);
+ // Calibrate against the original framing, never the previous edit.
+ // A blank canvas has no preset calibration.
+ const preset=S.scenes.find(p=>p.key===s.key);
+ let span=extent;
+ if(preset?.referenceSpan){
+  if(!references.has(preset)){
+   const original=S.fresh(S.scenes.indexOf(preset));
+   references.set(preset,measure(original.objects).extent)
+  }
+  span=preset.referenceSpan*(extent/references.get(preset))
+ }
+ // Even an entirely foreground scene needs room for the maximum
+ // parallel disparity without reversing the perspective.
+ return {span:Math.max(100,span,2*near/3),near}
+}
+// Keep perspective below 3x and leave at least 1/8 of a repeat in
+// model space. The parallel grid has slope (lens+r)/(1+lens*r).
+// Solve both limits for the nearest bound. Keep at least 60% of the
+// centre repeat width in Cross-eyed mode so it cannot collapse.
+const minDenominator=1/3,minGrid=1/8;
+function fittedLens(percent,disparity,span,near){
+ const reach=Math.max(1,2*near/span);
+ const gridLimit=(1-minGrid)/reach;
+ const maximum=Math.min(.4,(1-minDenominator)/reach,(gridLimit-disparity)/(1-gridLimit*disparity));
+ // Preserve the original response through 45% where possible. Spread
+ // the remaining headroom across the upper slider instead of clipping.
+ const start=Math.min(MAX_DEPTH/2,200*(maximum*.9)/(1+maximum*.9));
+ if(percent<=start)return percent/(200-percent);
+ return lerp(start/(200-start),maximum,(percent-start)/(MAX_DEPTH-start))
+}
+function camera(s,{width:w,height:h,view='stereo',swing=0,azimuth=32,altitude=28,zoom=1,focus=-1,panX=0,panY=0,natural=false,fit},bounds=[]){
  let orbit=view==='orbit', solo=orbit&&focus>=0&&!!bounds[focus];
  const parallel=!orbit&&s.viewing==='parallel';
- let x0=0,y0=0,z0=0,scale,hor,kt,focusY,span=s.span;
+ const {span,near}=orbit?{span:100,near:0}:fit||depthFit(s);
+ let x0=0,y0=0,z0=0,scale,hor,kt,focusY;
  let pitch=rad*(orbit?altitude:s.elev),slant=Math.sin(pitch),up=Math.cos(pitch),yaw=rad*(orbit?azimuth:0),cs=Math.cos(yaw),sn=Math.sin(yaw);
- let range=parallel?parallelRange(s.range):s.range/(200-s.range),Fx=w/1800,center=w*.5;
- let rake=orbit?slant/Math.max(.02,up):(s.key==='chess'?.29:.115);
+ const disparity=parallel?parallelRange(s.range):0;
+ // Fit the whole front of the scene inside the linear part of the
+ // projection. A triangle crossing either clamp would interpolate an
+ // incorrect depth, even if the clamped vertex itself is off screen.
+ const lens=fittedLens(s.range,disparity,span,near);
+ let range=parallel?disparity:lens,Fx=w/1800,center=w*.5;
+ let rake=orbit?slant/Math.max(.02,up):sceneRake(s);
  if(orbit){
   let b=solo?bounds[focus]:union(bounds);
   x0=(b.lo[0]+b.hi[0])*.5;y0=(b.lo[1]+b.hi[1])*.5;z0=(b.lo[2]+b.hi[2])*.5;
@@ -41,16 +89,14 @@ function camera(s,{width:w,height:h,view='stereo',swing=0,azimuth=32,altitude=28
   focusY=s.base*Fx
  }
  const stereo=parallel&&!natural;
- const lens=s.range/(200-s.range);
  const projectionKt=parallel?-2*lens/span:kt;
  // The repeat and the solid share a perspective denominator. Choose the
  // numerator so the parallel separation ratio at +/- span/2 is preserved.
  const taper=stereo?2*(lens+range)/(1+lens*range)/span:0;
- // Stop both gradients together outside the working depth range. The
- // smallest repeat in unprojected coordinates is half its nominal width.
- const limit=taper>0 ? .5/taper : Infinity;
- function inverse(q){return 1/Math.max(.5,1+projectionKt*Math.min(q,limit))}
- function grid(q){return Math.max(.5,1-taper*q)}
+ // The clamps now protect off-scene queries such as pointer drags.
+ const limit=Math.min(taper>0?(1-minGrid)/taper:Infinity,projectionKt<0?(minDenominator-1)/projectionKt:Infinity);
+ function inverse(q){return 1/Math.max(minDenominator,1+projectionKt*Math.min(q,limit))}
+ function grid(q){return 1-taper*Math.min(q,limit)}
  function placements(mesh){
   if(!stereo)return [];
   return mesh.bounds.map(({lo,hi,anchorX})=>{
@@ -68,7 +114,7 @@ function camera(s,{width:w,height:h,view='stereo',swing=0,azimuth=32,altitude=28
   return p?layoutX(x,q,p.anchor,p.weight)/grid(q):x
  }
  function stereoGap(q){
-  return stereo?hor*100*grid(q)*inverse(q):hor*100/Math.max(.5,1+kt*q)
+  return stereo?hor*100*grid(q)*inverse(q):hor*100/Math.max(minDenominator,1+kt*q)
  }
  function spacing(q){return natural&&parallel?hor*100*inverse(q):stereoGap(q)}
  // With no mesh supplied, project the pivot itself (picking and dragging).
@@ -85,7 +131,7 @@ function camera(s,{width:w,height:h,view='stereo',swing=0,azimuth=32,altitude=28
   const Z=clamp(Math.round(z),-420,420),q=Z+rake*y;
   return [(u-center-swing*.36*Fx*q*inverse(q))*100/spacing(q),Z]
  }
- return {w,h,orbit,solo,x0,y0,z0,scale,hor,kt,projectionKt,parallel:stereo,focusY,center,slant,up,cs,sn,rake,swing:swing*.36*Fx,project,
+ return {w,h,orbit,solo,x0,y0,z0,scale,hor,kt,projectionKt,parallel:stereo,span,focusY,center,slant,up,cs,sn,rake,swing:swing*.36*Fx,project,
          spacing,stereoGap,ground,rise:0,grid,placements,layoutX,shadowX,taper,inverse,limit}
 }
 function salt(x,z){
@@ -109,7 +155,7 @@ function background(s,w,h,cam,depth,left,topY){
  if(s.key==='aurora'&&!cam.orbit)skyEnd=.78;
  let arr=new Uint32Array(w*h);
  if(depth)return arr.fill(0xff000000);
- let pitch=cam.spacing(-s.span*.45);
+ let pitch=cam.spacing(-cam.span*.45);
  for(let y=0;y<h;y++){
   let v=(y+topY)/cam.h,t=Math.min(1,v/skyEnd)**(deep?1.5:1);
   let R=lerp(top[0],bottom[0],t),G=lerp(top[1],bottom[1],t),B=lerp(top[2],bottom[2],t);
@@ -403,7 +449,7 @@ function shade(buf,scene,cam,mesh,light,sh,opts,output,hit,x0,y0,first,last,regi
  function surface(index,pair,column,row,X,Y){
    let i=id[index],n=0;if(orbit){n=i%stride-1;i-=n+1}
    const q=(depth[index]+depth[pair])*.5;
-   if(depthOnly){const value=clamp(Math.round(134+q*232/scene.span),9,255);return 0xff000000|value*65793}
+   if(depthOnly){const value=clamp(Math.round(134+q*232/cam.span),9,255);return 0xff000000|value*65793}
    const a=(u[index]+u[pair])*.5,b=(v[index]+v[pair])*.5,c=1-a-b;
    let x=t[i]*c+t[i+6]*a+t[i+12]*b+n*100,y=t[i+1]*c+t[i+7]*a+t[i+13]*b,z=t[i+2]*c+t[i+8]*a+t[i+14]*b;
    // Differentiate the same vertical map for the reflection ray.
@@ -510,7 +556,7 @@ function shade(buf,scene,cam,mesh,light,sh,opts,output,hit,x0,y0,first,last,regi
    }
    if(m===20){rr+=r*.35;gg+=g*.35;bb+=bl*.35}
    if(enableFog&&scene.key==='abyss'){
-    const fog=haze*ease(130,-scene.span*.49,q);
+    const fog=haze*ease(130,-cam.span*.49,q);
     if(!rough&&m!==17){
      const a=.062831853*x;
      const caustic=noise(3*Math.cos(a)+y*.03+z*.036,3*Math.sin(a)+z*.17+y*.07);
@@ -523,13 +569,13 @@ function shade(buf,scene,cam,mesh,light,sh,opts,output,hit,x0,y0,first,last,regi
     const fog=(1-Math.exp(Math.min(0,q+120)/3200))*haze;
     rr+=(sky[0]*.84-rr)*fog;gg+=(sky[1]*.86-gg)*fog;bb+=(sky[2]*.98-bb)*fog
    }else if(enableFog&&scene.key==='aurora'){
-    const fog=haze*ease(22,-scene.span*.55,q);
+    const fog=haze*ease(22,-cam.span*.55,q);
     rr+=(191-rr)*fog;gg+=(222-gg)*fog;bb+=(245-bb)*fog
    }else if(enableFog&&scene.key==='tide'){
-    let fog=ease(80,-scene.span*.57,q)*haze*(m===17?.14:1);
+    let fog=ease(80,-cam.span*.57,q)*haze*(m===17?.14:1);
     rr+=(254-rr)*fog;gg+=(145-gg)*fog;bb+=(131-bb)*fog
    }else if(enableFog){
-    let fog=ease(65,-scene.span*.43,q)*haze;
+    let fog=ease(65,-cam.span*.43,q)*haze;
     rr+=((sky[0]*.56+71)-rr)*fog;gg+=((sky[1]*.58+72)-gg)*fog;bb+=(233-bb)*fog
    }
    return 0xff000000|(Math.min(255,bb)<<16)|(Math.min(255,gg)<<8)|Math.min(255,rr)
@@ -652,7 +698,7 @@ function period(s,Z=0,Y=0){
  const cam=camera(s,{width:1800,height:1100});
  return cam.spacing(Z+cam.rake*Y)
 }
-return {render,bands,camera,period,projectMesh,blank,encodeDepthRow,depthWork};
+return {MAX_DEPTH,render,bands,camera,depthFit,period,projectMesh,blank,encodeDepthRow,depthWork};
 })(typeof Solids==='undefined'?require('./mesh.js'):Solids);
 if(typeof module!=='undefined')module.exports=Optics;
 

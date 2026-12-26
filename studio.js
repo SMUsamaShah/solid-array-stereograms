@@ -26,7 +26,7 @@ $('export').setAttribute('aria-label','Export stereogram');
 const escapeText=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
 const art=$('art'),area=$('area'),modal=$('modal'),ins=$('inspector');
 const {clamp:limit,uid,catalog,scenes,part,fresh}=Solids;
-const W=1800,H=1100,MAX_DEPTH=90,makeCanvas=(w,h)=>Object.assign(document.createElement('canvas'),{width:w,height:h});
+const W=1800,H=1100,MAX_DEPTH=Optics.MAX_DEPTH,makeCanvas=(w,h)=>Object.assign(document.createElement('canvas'),{width:w,height:h});
 let scene=fresh(0),selected=scene.objects.find(o=>o.kind==='eiffel').id;
 let mode='stereo',zoom=1,panX=0,panY=0,focus=false,drag=null,tipTimer,lastRender;
 let orbit={azimuth:34,altitude:26,zoom:1,panX:0,panY:0},isolated=true;
@@ -53,7 +53,8 @@ function placeLabel(){
  $('status').textContent=mode==='orbit'?('Drag to orbit '+(isolated&&current()?current().name:'the scene')):mode==='depth'?'White is near · Black is far':mode==='wiggle'?'Moving view · Switch to Stereo to free-view':zoom>1?'Drag to pan · Fit to edit':(scene.viewing==='parallel'?'Look through the image':'Cross your eyes gently')+($('dots').checked?' until the dots merge.':' to see depth.')
 }
 function guideGap(s){
- return Optics.period(s,-s.span*.34)/W
+ const camera=Optics.camera(s,{width:W,height:H});
+ return camera.spacing(-camera.span*.34)/W
 }
 function dots(){
  let e=$('marksOverlay');
@@ -81,7 +82,7 @@ class Channel{
  constructor(){
   this.worker=null;this.task=null;this.waiting=null;this.rev=-1;
   try{
-   this.worker=new Worker('render-worker.js?v=18');
+   this.worker=new Worker('render-worker.js?v=20');
    this.worker.onmessage=e=>this.complete(e.data);
    this.worker.onerror=e=>{
     e.preventDefault();this.worker?.terminate();this.worker=null;
@@ -90,6 +91,7 @@ class Channel{
   }catch{}
  }
  run(settings,options,done,rev,progress){
+  if(options.view!=='orbit')options={...options,fit:Optics.depthFit(settings)};
   let job={id:++seq,settings,options,done,version:rev,progress};
   if(this.task){
    this.waiting=job;
@@ -428,7 +430,7 @@ area.onpointerdown=e=>{
    select(l.id);
    let cam=Optics.camera(scene,{width:W,height:H});
    let P=cam.project(l.x,l.y,l.z),gap=cam.spacing(P[2]),cycle=Math.round((W*u-P[0])/gap);
-   Object.assign(drag,{l,cam,U:P[0]+gap*cycle,V:P[1]})
+   Object.assign(drag,{l,U:P[0]+gap*cycle,V:P[1]})
   }
  }
  area.classList.add('moving')
@@ -438,7 +440,7 @@ area.onpointermove=e=>{
  touches.set(e.pointerId,e);
  if(touches.size>=2){if(pinch)zoomTo(span()/pinch);return}
  if(!drag)return;
- let {a,b,px,py,l,cam,w,h,orbit:o}=drag,dx=e.clientX-a,dy=e.clientY-b;
+ let {a,b,px,py,l,w,h,orbit:o}=drag,dx=e.clientX-a,dy=e.clientY-b;
  if(Math.abs(dx)+Math.abs(dy)<3&&!drag.moved)return;drag.moved=true;
  if(o){
   if(drag.pan){orbit.panX=o.panX+dx/w;orbit.panY=o.panY+dy/h}
@@ -446,8 +448,19 @@ area.onpointermove=e=>{
   update(true)
  }else if(!l){panX=px+dx;panY=py+dy;arrange()}
  else{
-  const [x,z]=cam.ground(drag.U+dx*W/w,drag.V+dy*H/h,l.y);
-  l.z=z;l.x=wrap(x);
+  // Moving an outermost object changes the camera fit. Solve for its
+  // target screen row with the new fit, including on the first drag.
+  const u=drag.U+dx*W/w,v=drag.V+dy*H/h;
+  let lo=-420,hi=420;
+  while(lo<hi){
+   const mid=Math.floor((lo+hi)/2);
+   l.z=mid+.5;
+   const cam=Optics.camera(scene,{width:W,height:H});
+   if(cam.project(0,l.y,l.z)[1]<v)lo=mid+1;else hi=mid
+  }
+  l.z=lo;
+  const cam=Optics.camera(scene,{width:W,height:H});
+  l.x=wrap((u-cam.center)*100/cam.spacing(l.z+cam.rake*l.y));
   all('#params input').forEach(el=>slideUI(el,l[el.dataset.key]));
   document.querySelector('#list .selected small').textContent=l.z;update(true)
  }
@@ -540,7 +553,7 @@ function editForm(object=null){
  '<p class="small-note">'+(one?'Drag to inspect the mesh. This does not rotate it in the scene.':'Preview of the full stereogram')+'</p>'+
  (one?'<div class="paintSelect"><label class="field">Base color<input type="color" id="baseColor" value="'+l.color+'"></label><label class="field">Material<div class="select"><select id="finish"><option value="auto">Original</option><option value="polished">Polished</option><option value="matte">Matte</option><option value="marble">Marble</option><option value="metal">Metal</option><option value="gold">Gilded</option><option value="glass">Glass</option></select></div></label></div>':'')+
  '<div class="picker">'+(one?slider('sx','Width',10,320,l.sx,'%')+slider('sy','Height',10,320,l.sy,'%')+slider('sz','Thickness',10,900,l.sz,'%')+slider('yaw','Turn',-180,180,l.yaw,'°')+slider('tilt','Tilt',-180,180,l.tilt,'°')+slider('roll','Roll',-180,180,l.roll,'°'):
- slider('elev','View angle',2,68,copy.elev,'°')+slider('base','Horizon',180,1100,copy.base)+slider('scale','Vertical scale',100,500,copy.scale,'%')+slider('light','Sun angle',-85,85,copy.light,'°')+slider('haze','Haze',0,85,copy.haze,'%')+slider('span','Depth span',330,1200,copy.span)+
+ slider('elev','View angle',2,68,copy.elev,'°')+slider('base','Horizon',180,1100,copy.base)+slider('scale','Vertical scale',100,500,copy.scale,'%')+slider('light','Sun angle',-85,85,copy.light,'°')+slider('haze','Haze',0,85,copy.haze,'%')+
  '<label class="field">Sky<input type="color" id="sky0" value="'+copy.sky[0]+'"></label><label class="field">Horizon color<input type="color" id="sky1" value="'+copy.sky[1]+'"></label>')+'</div>'+
  '<div class="actions"><button id="revert" class="outline">Reset</button><div class="spacer"></div><button id="cancel">Cancel</button><button id="apply" class="primary">Apply</button></div>');
  let canvas=$('modelLook'),az=28,alt=23,point,timer,rev=0;
@@ -573,7 +586,7 @@ function editForm(object=null){
   if(one)Object.assign(l,{sx:100,sy:100,sz:100,tilt:0,roll:0,yaw:0,finish:'auto',color:catalog[l.kind]?.[1]||'#dc9e71'});
   else{
    const defaults=fresh(scenes.findIndex(s=>s.key===copy.key),copy.viewing);
-   for(let k of ['base','scale','span','light','haze','sky','elev'])copy[k]=defaults[k]
+   for(let k of ['base','scale','light','haze','sky','elev'])copy[k]=defaults[k]
   }
   init()
  };
@@ -593,14 +606,14 @@ $('files').onclick=()=>{
  $('open').onclick=()=>{$('projectInput').value='';$('projectInput').click()}
 };
 function validate(s){
- s=Object.fromEntries(['format','title','key','base','scale','pitch','range','span','elev','sky','light','haze','viewing','otherFrame','objects'].map(k=>[k,s[k]]));
+ s=Object.fromEntries(['format','title','key','base','scale','pitch','range','elev','sky','light','haze','viewing','otherFrame','objects'].map(k=>[k,s[k]]));
  const valid=(x,lo,hi)=>Number.isFinite(x)&&x>=lo&&x<=hi;
  s.viewing=s.viewing==='parallel'?'parallel':'cross';
  const alt=s.otherFrame;
  s.otherFrame=valid(alt?.pitch,165,455)&&valid(alt?.base,180,1100)&&valid(alt?.elev,2,68)?{pitch:alt.pitch,base:alt.base,elev:alt.elev}:undefined;
  const color=v=>typeof v==='string'&&/^#[0-9a-f]{6}$/i.test(v);
  if(s.format!=='solid-array-1'||!scenes.some(a=>a.key===s.key)||typeof s.title!=='string'||!Array.isArray(s.sky)||s.sky.length!==2||!s.sky.every(color)||!Array.isArray(s.objects))throw Error();
- for(let [k,min,max] of [['pitch',165,455],['range',0,MAX_DEPTH],['base',180,1100],['scale',100,500],['elev',2,68],['span',330,1200],['haze',0,85],['light',-85,85]])if(!valid(s[k],min,max))throw Error();
+ for(let [k,min,max] of [['pitch',165,455],['range',0,MAX_DEPTH],['base',180,1100],['scale',100,500],['elev',2,68],['haze',0,85],['light',-85,85]])if(!valid(s[k],min,max))throw Error();
  let ids=new Set();
  for(let l of s.objects){
   if(typeof l.name!=='string'||typeof l.id!=='string'||ids.has(l.id)||!/^\w+$/.test(l.id)||!color(l.color)||!(l.kind==='obj'||Object.hasOwn(catalog,l.kind))||!['auto','polished','marble','metal','matte','gold','glass'].includes(l.finish))throw Error();
@@ -672,7 +685,7 @@ $('guide').onclick=()=>{
  '<p>For a continuous wall, set the façade to its original width and rotation. Its ends line up with the next copy. Position a second façade behind it and add a connecting wing to form a courtyard.</p>'+
  '<h3>Glass</h3><p>Open Shape &amp; finish to turn a whole object into tinted glass. For models with glass details, such as the palace or submersible, choose Original to keep just the windows transparent. The depth map shows the nearest surface, including glass.</p>'+
  '<h3>See fine details</h3><p>Pause after zooming or panning to let the visible area sharpen. Stereo and Orbit use 4× anti-aliasing after you finish editing. Choose 8× in Export for the finest edges. Higher resolutions and more samples take longer.</p>'+
- '<h3>Fine-tune</h3><p>Depth shows the nearest visible surface in each pixel. Wiggle shifts the viewpoint. Camera & light changes the viewing angle, framing and shadows. A smaller depth span concentrates the effect around the centre. If you see double, reduce Depth range.</p>'+
+ '<h3>Fine-tune</h3><p>Depth shows the nearest visible surface in each pixel. Wiggle shifts the viewpoint. Camera & light changes the viewing angle, framing and shadows. The camera adapts to the depth of visible objects as you edit. Use Depth range to adjust the stereo effect. If you see double, reduce Depth range.</p>'+
  '<p class="hint">F toggles full screen. O switches between Orbit and Stereo. Ctrl or ⌘ with Z undoes, Shift Z redoes and S saves a copy.</p>'+classic)
 };
 async function start(){
