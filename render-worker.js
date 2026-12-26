@@ -1,5 +1,5 @@
 'use strict';
-importScripts('worlds.js?v=20','mesh.js?v=20','optics.js?v=20');
+importScripts('worlds.js?v=21','mesh.js?v=21','optics.js?v=21');
 let revision=-1,mesh,detail,scene,object,active=null;
 onmessage=e=>{
  const {id,version,settings,options,track,cancel}=e.data;

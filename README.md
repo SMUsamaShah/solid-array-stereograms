@@ -47,11 +47,11 @@ Select the current scene title to open the gallery. Search **Add object** by obj
 
 Remove `&view=parallel` for the Cross-eyed version. The depth slider runs from 0% to 90%. Append `&range=90` to start at maximum depth. In Parallel, look through the scene until the middle dot comes into focus. Zoom out if the dots are too far apart.
 
-**Depth range** controls the strength of the stereo effect. The camera calculates the depth span from the visible models, including their position, rotation and size. Hiding or deleting an object removes it from the calculation. The camera limits perspective as you increase the depth so that long surfaces stay aligned with the objects on them.
+**Depth range** changes horizontal stereo separation while the camera stays fixed. At 0% both methods repeat the same perspective view. As depth increases, nearby points repeat farther apart in Cross-eyed view and closer together in Parallel. Distant points do the reverse. At any given depth, the two spacings average to **Repeat width**, the spacing at ground level at Z = 0. The focus dots mark this distance.
 
-Starter scenes retain their original framing as a reference. Blank scenes work from the geometry alone. When you load an older project, the editor recalculates the span and ignores any value saved with the old slider.
+Both viewing methods share the same angle, horizon, scale and repeat width. The editor fits the lens and depth span to the visible geometry when you move, resize, rotate, hide or delete a model. Starter scenes provide a reference for this fit. Older projects use the camera that was active when saved. The editor ignores the former manual span and alternate camera.
 
-A repeat is 100 model units wide. In Parallel, narrower objects keep ordinary perspective around their pivots. Continuous scenery follows the stereo spacing to meet its neighbours. The chess preset uses a walnut table. The original marble board is available separately.
+A repeat is 100 model units wide. In both modes, narrower objects keep ordinary perspective around their pivots. Continuous scenery follows the stereo spacing to meet its neighbours. The chess preset uses a walnut table. The original marble board is available separately.
 
 The **Glass** finish applies to the whole mesh. Select **Original** to preserve mixed materials such as clear windows set into solid stone. Glass uses tinted transmission, angle-dependent reflections and up to eight depth-sorted interfaces per sample. It does not simulate refraction. Picking and the depth map include the nearest glass surface.
 

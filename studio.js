@@ -52,10 +52,8 @@ new ResizeObserver(arrange).observe(area);
 function placeLabel(){
  $('status').textContent=mode==='orbit'?('Drag to orbit '+(isolated&&current()?current().name:'the scene')):mode==='depth'?'White is near · Black is far':mode==='wiggle'?'Moving view · Switch to Stereo to free-view':zoom>1?'Drag to pan · Fit to edit':(scene.viewing==='parallel'?'Look through the image':'Cross your eyes gently')+($('dots').checked?' until the dots merge.':' to see depth.')
 }
-function guideGap(s){
- const camera=Optics.camera(s,{width:W,height:H});
- return camera.spacing(-camera.span*.34)/W
-}
+// The focus dots mark the zero-disparity plane in the editor and exports.
+function guideGap(s){return s.pitch/W}
 function dots(){
  let e=$('marksOverlay');
  e.hidden=mode!=='stereo'||!$('dots').checked;
@@ -82,7 +80,7 @@ class Channel{
  constructor(){
   this.worker=null;this.task=null;this.waiting=null;this.rev=-1;
   try{
-   this.worker=new Worker('render-worker.js?v=20');
+   this.worker=new Worker('render-worker.js?v=21');
    this.worker.onmessage=e=>this.complete(e.data);
    this.worker.onerror=e=>{
     e.preventDefault();this.worker?.terminate();this.worker=null;
@@ -354,7 +352,7 @@ function activate(s){
  scene=s;selected=scene.objects.find(o=>o.kind===scenes.find(p=>p.key===scene.key)?.focus)?.id||scene.objects.at(-1)?.id||null;
  zoom=1;panX=0;panY=0;mode='stereo';lastRender=null;
 }
-const preview=(key,viewing,small=false)=>'previews/'+key+(viewing==='parallel'&&key!=='empty'?'-parallel':'')+(small?'-sm':'')+'.webp?v=18';
+const preview=(key,viewing,small=false)=>'previews/'+key+(viewing==='parallel'&&key!=='empty'?'-parallel':'')+(small?'-sm':'')+'.webp?v=21';
 function chooseScene(i){
  activate(fresh(i,scene.viewing));modal.close();commit();
  $('starter').hidden=scene.key==='empty';
@@ -606,11 +604,10 @@ $('files').onclick=()=>{
  $('open').onclick=()=>{$('projectInput').value='';$('projectInput').click()}
 };
 function validate(s){
- s=Object.fromEntries(['format','title','key','base','scale','pitch','range','elev','sky','light','haze','viewing','otherFrame','objects'].map(k=>[k,s[k]]));
+ // Older projects can have a second camera. Keep the one the user saved in view.
+ s=Object.fromEntries(['format','title','key','base','scale','pitch','range','elev','sky','light','haze','viewing','objects'].map(k=>[k,s[k]]));
  const valid=(x,lo,hi)=>Number.isFinite(x)&&x>=lo&&x<=hi;
  s.viewing=s.viewing==='parallel'?'parallel':'cross';
- const alt=s.otherFrame;
- s.otherFrame=valid(alt?.pitch,165,455)&&valid(alt?.base,180,1100)&&valid(alt?.elev,2,68)?{pitch:alt.pitch,base:alt.base,elev:alt.elev}:undefined;
  const color=v=>typeof v==='string'&&/^#[0-9a-f]{6}$/i.test(v);
  if(s.format!=='solid-array-1'||!scenes.some(a=>a.key===s.key)||typeof s.title!=='string'||!Array.isArray(s.sky)||s.sky.length!==2||!s.sky.every(color)||!Array.isArray(s.objects))throw Error();
  for(let [k,min,max] of [['pitch',165,455],['range',0,MAX_DEPTH],['base',180,1100],['scale',100,500],['elev',2,68],['haze',0,85],['light',-85,85]])if(!valid(s[k],min,max))throw Error();
@@ -676,8 +673,8 @@ $('export').onclick=()=>{
 };
 $('guide').onclick=()=>{
  show('Viewing and building in 3D','<h3>Find the third dot</h3><p>Choose Stereo and show the focus dots. For <strong>Cross-eyed</strong>, focus in front of the picture. For <strong>Parallel</strong>, relax your gaze as if looking through the screen at something far away. Let the two dots become three, then bring the middle one into focus. If the dots stay too far apart, zoom out.</p>'+
- '<p>In Parallel, nearby pieces look larger. A full-width table joins across repeats. Anything narrower stays a separate, complete copy in ordinary perspective.</p>' +
- '<p>Each method remembers its own repeat width, angle and horizon. In Parallel, the repeat width is measured at the middle of the scene. Closer details repeat a little more tightly. Start with low depth and increase it once the image comes into focus.</p>'+
+ '<p>Both methods share the same camera. Repeat width sets the spacing at ground level at Z = 0. The focus dots stay that far apart.</p>'+
+ '<p>At 0% depth, every repeat shows the same perspective view. Increase Depth range to separate nearby repeats in Cross-eyed view or bring them closer together in Parallel. Distant repeats move the opposite way. Start low and increase depth once the image comes into focus.</p>'+
  '<h3>Look around a model</h3><p>Tap a tower or a chess piece. Select Orbit 3D and drag to turn it. Object shows the selected mesh. Scene shows three neighbouring sections together. Choose Stereo to return.</p>'+
  '<h3>How the solid array works</h3><p>The 3D world repeats every 100 units along X. Each point on a mesh projects a little differently in every repeat. Your eyes pair neighbouring views. Surfaces that are hidden behind a column in one view can appear through an arch in the next.</p>'+
  '<p>At ground level, corresponding points in neighbouring repeats are '+Math.round(Optics.period(scene,-140))+' pixels apart at Z = −140 and '+Math.round(Optics.period(scene,140))+' pixels apart at Z = 140 in an 1800 px export.</p>'+

@@ -10,28 +10,17 @@ function union(bounds){
  if(!Number.isFinite(lo[0]))return {lo:[-50,0,-50],hi:[50,100,50]};
  return {lo,hi}
 }
-// At a virtual distance t behind the screen (in viewing distances),
-// similar triangles give t/(1+t) eye spacings. Set the far plane at t=2
-// and advance by the selected depth. This controls the stereo separation,
-// independently of how large a model looks.
-function parallelRange(percent){
- const t=2-percent/100,far=2/3,near=t/(1+t);
- return (far-near)/(far+near)
-}
 const sceneRake=s=>s.key==='chess'?.29:.115;
 const references=new Map();
 function depthFit(s){
- // Allow at least one repeat for small scenes. Scenery extending
- // beyond the editable Z range (e.g. the distant end of the railway)
- // should not dilute the relief of everything near the viewer.
+ // Keep distant scenery such as the far end of the railway from
+ // flattening the perspective of everything in front of it.
  const measure=objects=>{
   const {near,far}=S.depthBounds(objects,sceneRake(s));
   const reach=near+Math.min(-far,Math.max(420,near));
-  return {near,extent:Math.hypot(100,reach)}
+  return {near,far,extent:Math.hypot(100,reach)}
  };
- const {near,extent}=measure(s.objects);
- // Calibrate against the original framing, never the previous edit.
- // A blank canvas has no preset calibration.
+ const {near,far,extent}=measure(s.objects);
  const preset=S.scenes.find(p=>p.key===s.key);
  let span=extent;
  if(preset?.referenceSpan){
@@ -41,67 +30,62 @@ function depthFit(s){
   }
   span=preset.referenceSpan*(extent/references.get(preset))
  }
- // Even an entirely foreground scene needs room for the maximum
- // parallel disparity without reversing the perspective.
- return {span:Math.max(100,span,2*near/3),near}
-}
-// Keep perspective below 3x and leave at least 1/8 of a repeat in
-// model space. The parallel grid has slope (lens+r)/(1+lens*r).
-// Solve both limits for the nearest bound. Keep at least 60% of the
-// centre repeat width in Cross-eyed mode so it cannot collapse.
-const minDenominator=1/3,minGrid=1/8;
-function fittedLens(percent,disparity,span,near){
- const reach=Math.max(1,2*near/span);
- const gridLimit=(1-minGrid)/reach;
- const maximum=Math.min(.4,(1-minDenominator)/reach,(gridLimit-disparity)/(1-gridLimit*disparity));
- // Preserve the original response through 45% where possible. Spread
- // the remaining headroom across the upper slider instead of clipping.
- const start=Math.min(MAX_DEPTH/2,200*(maximum*.9)/(1+maximum*.9));
- if(percent<=start)return percent/(200-percent);
- return lerp(start/(200-start),maximum,(percent-start)/(MAX_DEPTH-start))
+ span=Math.max(100,span,2*near/3);
+ // One lens for both eyes and all depth settings. Keep the closest
+ // geometry clear of the camera plane, even on very long ground meshes.
+ const lens=1/Math.max(2.5*span,2*near);
+ // q/(1-lens*q) measures inverse distance relative to the centre plane.
+ // Include the actual ends of the mesh here, even beyond the fit span.
+ const reach=Math.max(span/2,near/(1-lens*near),-far/(1-lens*far));
+ return {span,near,far,lens,reach}
 }
 function camera(s,{width:w,height:h,view='stereo',swing=0,azimuth=32,altitude=28,zoom=1,focus=-1,panX=0,panY=0,natural=false,fit},bounds=[]){
- let orbit=view==='orbit', solo=orbit&&focus>=0&&!!bounds[focus];
- const parallel=!orbit&&s.viewing==='parallel';
- const {span,near}=orbit?{span:100,near:0}:fit||depthFit(s);
- let x0=0,y0=0,z0=0,scale,hor,kt,focusY;
- let pitch=rad*(orbit?altitude:s.elev),slant=Math.sin(pitch),up=Math.cos(pitch),yaw=rad*(orbit?azimuth:0),cs=Math.cos(yaw),sn=Math.sin(yaw);
- const disparity=parallel?parallelRange(s.range):0;
- // Fit the whole front of the scene inside the linear part of the
- // projection. A triangle crossing either clamp would interpolate an
- // incorrect depth, even if the clamped vertex itself is off screen.
- const lens=fittedLens(s.range,disparity,span,near);
- let range=parallel?disparity:lens,Fx=w/1800,center=w*.5;
- let rake=orbit?slant/Math.max(.02,up):sceneRake(s);
+ const orbit=view==='orbit',solo=orbit&&focus>=0&&!!bounds[focus];
+ const stereo=!orbit&&!natural,parallel=stereo&&s.viewing==='parallel';
+ const {span,far,lens,reach}=orbit?{span:100,far:0,lens:0,reach:1}:fit||depthFit(s);
+ let x0=0,y0=0,z0=0,scale,hor,focusY;
+ const pitch=rad*(orbit?altitude:s.elev),slant=Math.sin(pitch),up=Math.cos(pitch),yaw=rad*(orbit?azimuth:0),cs=Math.cos(yaw),sn=Math.sin(yaw);
+ const Fx=w/1800,rake=orbit?slant/Math.max(.02,up):sceneRake(s);
+ let center=w*.5;
  if(orbit){
   let b=solo?bounds[focus]:union(bounds);
   x0=(b.lo[0]+b.hi[0])*.5;y0=(b.lo[1]+b.hi[1])*.5;z0=(b.lo[2]+b.hi[2])*.5;
   const dx=b.hi[0]-b.lo[0],dy=b.hi[1]-b.lo[1],dz=b.hi[2]-b.lo[2];
   const footprint=Math.hypot(dx+(solo?0:200),dz);
   scale=zoom*Math.min(w*.94/Math.max(1,footprint),h*.92/Math.max(dy+.33*footprint,footprint*.63,1));
-  hor=scale;kt=0;focusY=h*.5+panY*h;center+=panX*w;
+  hor=scale;focusY=h*.5+panY*h;center+=panX*w;
  }else{
-  // Parallel viewing reverses the disparity gradient. Its image-space
-  // perspective is still forward-facing, independently of that gradient.
-  kt=(parallel?2:-2)*range/span;
-  hor=s.pitch*(parallel?1:1-range)*Fx/100;
-  scale=parallel?hor*s.scale/(S.scenes.find(p=>p.key===s.key)?.scale||s.scale):s.scale*.01*Fx;
+  // At the preset repeat width one model unit has the same horizontal
+  // and vertical scale. The user can still adjust each independently.
+  const preset=S.scenes.find(p=>p.key===s.key)||s;
+  hor=s.pitch*Fx/100*(preset.scale/preset.pitch);
+  scale=s.scale*Fx/100;
   focusY=s.base*Fx
  }
- const stereo=parallel&&!natural;
- const projectionKt=parallel?-2*lens/span:kt;
- // The repeat and the solid share a perspective denominator. Choose the
- // numerator so the parallel separation ratio at +/- span/2 is preserved.
- const taper=stereo?2*(lens+range)/(1+lens*range)/span:0;
- // The clamps now protect off-scene queries such as pointer drags.
- const limit=Math.min(taper>0?(1-minGrid)/taper:Infinity,projectionKt<0?(minDenominator-1)/projectionKt:Infinity);
- function inverse(q){return 1/Math.max(minDenominator,1+projectionKt*Math.min(q,limit))}
- function grid(q){return 1-taper*Math.min(q,limit)}
+ // Translate each neighbouring view by one repeat plus a signed
+ // horizontal disparity. The camera, including its vanishing point,
+ // is independent of that translation. At zero the repeats are identical.
+ const repeat=stereo?s.pitch*Fx:hor*100;
+ // At 90%, the most extreme surface can move by at most 36% of a
+ // repeat. Normalise once, before applying the sign for the viewing mode.
+ const strength=stereo?(parallel?-1:1)*.4*(s.range/100)/reach:0;
+ const projectionKt=-lens;
+ // Only queries outside the fitted scene can reach either guard.
+ const limit=orbit?Infinity:2/(3*lens);
+ function inverse(q){return 1/(1-lens*Math.min(q,limit))}
+ function spacing(q){
+  const f=inverse(q);
+  return stereo?repeat*(1+clamp(strength*q*f,-.5,.5)):repeat*f
+ }
+ // Convert pixel spacing back to a local grid for joined surfaces,
+ // shadows and reflections. Its slope is constant inside the scene.
+ const taper=stereo?repeat/(100*hor)*(lens-strength):0;
+ function grid(q){return spacing(q)/(100*hor*inverse(q))}
  function placements(mesh){
   if(!stereo)return [];
   return mesh.bounds.map(({lo,hi,anchorX})=>{
-   // Anything narrower than a repeat keeps ordinary perspective around its
-   // own pivot. Full-width scenery follows the stereo grid so it joins up.
+   // Keep solids in ordinary perspective about their pivot. Continuous
+   // surfaces must meet the next repeat along the entire seam.
    const weight=hi[0]-lo[0]<99.9?1:0;
    return {anchor:anchorX,weight}
   })
@@ -113,10 +97,6 @@ function camera(s,{width:w,height:h,view='stereo',swing=0,azimuth=32,altitude=28
  function shadowX(x,q,p){
   return p?layoutX(x,q,p.anchor,p.weight)/grid(q):x
  }
- function stereoGap(q){
-  return stereo?hor*100*grid(q)*inverse(q):hor*100/Math.max(minDenominator,1+kt*q)
- }
- function spacing(q){return natural&&parallel?hor*100*inverse(q):stereoGap(q)}
  // With no mesh supplied, project the pivot itself (picking and dragging).
  function project(X,Y,Z,cycle=0,anchor=X,weight=1){
   let x=X-x0,y=Y-y0,z=Z-z0,u=x*cs-z*sn,d=z*cs+x*sn,q=d+rake*y;
@@ -131,8 +111,8 @@ function camera(s,{width:w,height:h,view='stereo',swing=0,azimuth=32,altitude=28
   const Z=clamp(Math.round(z),-420,420),q=Z+rake*y;
   return [(u-center-swing*.36*Fx*q*inverse(q))*100/spacing(q),Z]
  }
- return {w,h,orbit,solo,x0,y0,z0,scale,hor,kt,projectionKt,parallel:stereo,span,focusY,center,slant,up,cs,sn,rake,swing:swing*.36*Fx,project,
-         spacing,stereoGap,ground,rise:0,grid,placements,layoutX,shadowX,taper,inverse,limit}
+ return {w,h,orbit,solo,x0,y0,z0,scale,hor,kt:strength,projectionKt,parallel,span,far,focusY,center,slant,up,cs,sn,rake,swing:swing*.36*Fx,project,
+         spacing,stereoGap:spacing,ground,rise:0,grid,placements,layoutX,shadowX,taper,inverse,limit}
 }
 function salt(x,z){
  let n=(Math.imul(x,1597334677)^Math.imul(z,3812015801))>>>0;
@@ -155,7 +135,8 @@ function background(s,w,h,cam,depth,left,topY){
  if(s.key==='aurora'&&!cam.orbit)skyEnd=.78;
  let arr=new Uint32Array(w*h);
  if(depth)return arr.fill(0xff000000);
- let pitch=cam.spacing(-cam.span*.45);
+ // The clouds must stay behind the far ridge, even on a very long bridge.
+ let pitch=cam.spacing(Math.min(cam.far,-cam.span*.45));
  for(let y=0;y<h;y++){
   let v=(y+topY)/cam.h,t=Math.min(1,v/skyEnd)**(deep?1.5:1);
   let R=lerp(top[0],bottom[0],t),G=lerp(top[1],bottom[1],t),B=lerp(top[2],bottom[2],t);

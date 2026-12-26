@@ -44,25 +44,61 @@ const span=s=>O.camera(s,size).span;
  const old=span(s);o.z=330;assert(span(s)>old)
 }
 
-// Preserve starter framing. The entire mesh must stay in the continuous
-// part of the projection even at maximum depth, in both viewing modes.
+// The lens and angle stay fixed. On either side of zero disparity,
+// switching methods must reverse the same displacement at every depth.
+const close=(a,b)=>assert(Math.abs(a-b)<1e-7,a+' differs from '+b);
 for(const [i,p] of S.scenes.entries()){
  const s=S.fresh(i);
- if(!s.objects.length)continue;
+ if(!s.objects.length)s.objects.push(S.part('rook',12,80));
  const fit=O.depthFit(s);
- assert.equal(fit.span,p.referenceSpan);
- for(const mode of ['cross','parallel']){
-  S.setViewing(s,mode);
-  assert.deepEqual(O.depthFit(s),fit);
-  const {near,far}=S.depthBounds(s.objects,O.camera(s,size).rake);
-  let last=-1;
-  for(let range=0;range<=O.MAX_DEPTH;range++){
+ if(p.referenceSpan)assert.equal(fit.span,p.referenceSpan);
+ const ref=O.camera(s,size),pitch=s.pitch*size.width/1800;
+ const {near,far}=S.depthBounds(s.objects,ref.rake);
+ const other=S.fresh(i,'parallel');
+ for(const k of ['base','elev','scale','pitch'])assert.equal(other[k],s[k]);
+ let last=-1;
+ for(let range=0;range<=O.MAX_DEPTH;range++){
+  const [cross,parallel]=['cross','parallel'].map(viewing=>{
+   S.setViewing(s,viewing);
    const c=O.camera({...s,range},size);
    assert(c.limit>=near-1e-6,p.key+' near surface clipped');
-   const difference=(c.spacing(near)-c.spacing(far))*(mode==='cross'?1:-1);
-   assert(difference>last,p.key+' lost depth at '+range+'% in '+mode);
-   last=difference
+   for(const k of ['hor','scale','focusY','slant','projectionKt'])close(c[k],ref[k]);
+   close(c.spacing(0),pitch);
+   return c
+  });
+  for(const z of [near,near*.5,far*.5,far]){
+   const a=cross.spacing(z),b=parallel.spacing(z);
+   close(a+b,2*pitch);
+   if(!range)close(a,b);
+   assert(a>0&&b>0);
+   for(const c of [cross,parallel]){
+    // The central solid has a fixed projection. A continuous surface
+    // instead joins exactly at the boundary of two adjacent repeats.
+    const pt=c.project(17,0,z,0,0,1),base=ref.project(17,0,z,0,0,1);
+    close(pt[0],base[0]);close(pt[1],base[1]);
+    close(c.project(50,0,z,0,0,0)[0],c.project(-50,0,z,1,0,0)[0])
+   }
   }
+  const delta=cross.spacing(near)-cross.spacing(far);
+  assert(delta>last,p.key+' lost depth at '+range+'%');
+  close(delta,parallel.spacing(far)-parallel.spacing(near));
+  if(range>1)close(delta/range,last/(range-1));
+  last=delta
+ }
+}
+
+// Compare the actual centre portal, rails and distant opening, excluding
+// neighbouring copies. A lens change moves this crop even with a fixed base.
+{
+ const s=scene('bridge'),mesh=S.construct(s.objects);
+ const opts={width:720,height:440,mesh,hit:true,view:'depth',
+             crop:{left:308,top:165,width:104,height:275}};
+ const ref=O.render({...s,range:0},opts);
+ assert(ref.ids.filter(id=>s.objects[id-1]?.kind==='bridge').length>15000);
+ for(const viewing of ['cross','parallel'])for(const range of [0,45,90]){
+  const frame=O.render({...s,viewing,range},opts);
+  assert.deepEqual(frame.ids,ref.ids);
+  assert.deepEqual(frame.rgba,ref.rgba)
  }
 }
 
@@ -84,4 +120,4 @@ for(const mode of ['cross','parallel']){
   assert(Math.abs(c.spacing(158)-c.spacing(195))>1,'Missing pawn relief')
  }
 }
-console.log('Automatic depth fitting, edits, imports, slider response and floor contact passed.');
+console.log('Depth fitting, edits, imports, mirrored spacing, bridge camera and floor contact passed.');

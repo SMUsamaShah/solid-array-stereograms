@@ -179,7 +179,7 @@ function ParallaxWorlds({TAU,RAD,rand,pick,mul,clamp,tree,frustum,pane,brass,gol
    }
   }
  });
- scenes.push({title:'Lantern Tide',key:'tide',description:'A floating torii, flowering cherries and a five-storey pagoda',base:641,parallelFrame:{base:633,elev:21},scale:315,pitch:390,range:32,referenceSpan:660,elev:25,sky:['#562c6a','#ffbe71'],light:36,haze:34,focus:'torii',objects:[
+ scenes.push({title:'Lantern Tide',key:'tide',description:'A floating torii, flowering cherries and a five-storey pagoda',base:641,scale:315,pitch:390,range:32,referenceSpan:660,elev:25,sky:['#562c6a','#ffbe71'],light:36,haze:34,focus:'torii',objects:[
   ['lagoon',0,0],['dawn',29,-390,80,0,null,'Setting sun',18],['snowpeak',0,-327],
   ['shores',-15,-236,100,0,null,'Distant pines',0,100,118],['pagoda',-21,-119,101,13],
   ['blossom',13,-104,106,8],['shores',7,-57],['blossom',-38,12,84,-13],['torii',4,110,100,0],
@@ -342,7 +342,7 @@ function ParallaxWorlds({TAU,RAD,rand,pick,mul,clamp,tree,frustum,pane,brass,gol
   for(let i=0;i<20;i++)for(let j=0;j<72;j++)g.quad(at(i,j),at(i+1,j),at(i+1,j+1),at(i,j+1),c,STONE);
   for(let j=0;j<54;j++)rock(g,rand()*94-47,-2,rand()*595-310,rand()*3+1,rand()*5,4,0x36657d)
  });
- scenes.push({title:'The Coral Vault',key:'abyss',description:'A glass diving pod, moon jellies and a flooded colonnade',base:753,parallelFrame:{base:740,elev:18},scale:320,pitch:387,range:34,referenceSpan:640,elev:22,sky:['#23c4d3','#031434'],light:-32,haze:73,focus:'sub',objects:[
+ scenes.push({title:'The Coral Vault',key:'abyss',description:'A glass diving pod, moon jellies and a flooded colonnade',base:753,scale:320,pitch:387,range:34,referenceSpan:640,elev:22,sky:['#23c4d3','#031434'],light:-32,haze:73,focus:'sub',objects:[
   ['bed',0,0,100,0,'#357583'],['ruins',23,-304,100,0,'#377183','Lost arcade',0,100,97],
   ['reef',0,-265],['jelly',-22,-181,129,-15,'#65e2ff','Far jelly',76],
   ['shoal',9,-162,77,165,'#ffa632','Gold shoal',98],
@@ -529,7 +529,7 @@ function ParallaxWorlds({TAU,RAD,rand,pick,mul,clamp,tree,frustum,pane,brass,gol
    }
   },-.26,j*.57,.66+rand()*.6)
  });
- scenes.push({title:'Port Aurora',key:'aurora',description:'Brass airships and rope bridges between windmill islands',base:672,parallelFrame:{base:660,elev:18},scale:345,pitch:419,range:31,referenceSpan:660,elev:22,sky:['#196eb1','#f9efd7'],light:35,haze:66,focus:'airship',objects:[
+ scenes.push({title:'Port Aurora',key:'aurora',description:'Brass airships and rope bridges between windmill islands',base:672,scale:345,pitch:419,range:31,referenceSpan:660,elev:22,sky:['#196eb1','#f9efd7'],light:35,haze:66,focus:'airship',objects:[
   ['clouds',15,-322,103,0,null,'Far cloud banks',-15],['islet',20,-265,82,17,null,'Distant crags',15],
   ['balloon',38,-254,67,0,'#ed4333','Far balloon',42],['clouds',-33,-202,92,0,null,'Mist',-60],
   ['windmill',19,-134,59,-14,null,'Distant mill',5],['skyway',-30,-134,100,0,null,'Mountain crossing',5],
